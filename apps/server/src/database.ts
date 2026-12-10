@@ -45,6 +45,12 @@ export class TaskDatabase {
   // 仅统计本实例执行的诊断清理，重启后归零；不是业务事件保留指标。
   #tracePrunedSpans = 0;
   #cachedTasks?: TaskSnapshot[];
+  #businessMetrics?: {
+    eventCount: number;
+    taskCount: number;
+    cursor: number;
+    dataVersion: number;
+  };
   // SQL 文本来自本模块的固定语句，容量由源码决定，不接收用户输入作为缓存键。
   readonly #statements = new Map<string, StatementSync>();
   #statement(sql: string): StatementSync {
@@ -191,6 +197,7 @@ export class TaskDatabase {
       this.#database.exec("COMMIT");
       // 只有新业务事件提交成功才失效。重复上传、Trace 写入、回滚均不改当前任务。
       this.#cachedTasks = undefined;
+      this.#businessMetrics = undefined;
       return {
         duplicate: false,
         event,
@@ -307,24 +314,42 @@ export class TaskDatabase {
     tracePrunedSpans: number;
     cursor: number;
   } {
-    const row = this.#statement(
-      `SELECT
-      (SELECT COUNT(*) FROM task_events) AS event_count,
-      (SELECT COUNT(*) FROM tasks) AS task_count,
-      (SELECT COUNT(*) FROM trace_spans) AS trace_span_count,
-      (SELECT COALESCE(MAX(sequence), 0) FROM task_events) AS cursor`,
+    // Read the external version BEFORE counting: a concurrent commit can cause
+    // an extra refresh, but must never tag old counts with a newer version.
+    // Our own commits do not change data_version; insert invalidates explicitly.
+    const { data_version: dataVersion } = this.#statement(
+      "PRAGMA data_version",
     ).get() as {
-      event_count: number;
-      task_count: number;
-      trace_span_count: number;
-      cursor: number;
+      data_version: number;
+    };
+    if (
+      !this.#businessMetrics ||
+      this.#businessMetrics.dataVersion !== dataVersion
+    ) {
+      const row = this.#statement(
+        `SELECT
+        (SELECT COUNT(*) FROM task_events) AS event_count,
+        (SELECT COUNT(*) FROM tasks) AS task_count,
+        (SELECT COALESCE(MAX(sequence), 0) FROM task_events) AS cursor`,
+      ).get() as { event_count: number; task_count: number; cursor: number };
+      this.#businessMetrics = {
+        eventCount: Number(row.event_count),
+        taskCount: Number(row.task_count),
+        cursor: Number(row.cursor),
+        dataVersion,
+      };
+    }
+    const trace = this.#statement(
+      "SELECT COUNT(*) AS count FROM trace_spans",
+    ).get() as {
+      count: number;
     };
     return {
-      eventCount: Number(row.event_count),
-      taskCount: Number(row.task_count),
-      traceSpanCount: Number(row.trace_span_count),
+      eventCount: this.#businessMetrics.eventCount,
+      taskCount: this.#businessMetrics.taskCount,
+      traceSpanCount: Number(trace.count),
       tracePrunedSpans: this.#tracePrunedSpans,
-      cursor: Number(row.cursor),
+      cursor: this.#businessMetrics.cursor,
     };
   }
 
