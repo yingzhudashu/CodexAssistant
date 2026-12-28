@@ -194,7 +194,7 @@ sudo systemctl restart codex-assistant.service
 if [ "$migration_required" -eq 1 ]; then migration_applied=1; fi
 health_ok=0
 for _ in $(seq 1 120); do
-  if curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3240/codex-assistant/health | python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("protocolVersion") == "codex-assistant.v4" else 1)'; then
+  if curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3240/codex-assistant/health 2>/dev/null | python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("protocolVersion") == "codex-assistant.v4" else 1)' 2>/dev/null; then
     health_ok=1
     break
   fi
