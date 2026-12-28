@@ -2,7 +2,7 @@
 
 ## 结论
 
-截至 2026-12-28，本工作副本的功能代码、文档、自动化测试、服务端 schema7 候选和本机 Windows 安装已完成复核。Node 全量测试、Android 单测/Debug 构建/lint、Electron renderer、性能短测、Trace/记录生命周期和服务器只读健康检查均有新证据。当前发布状态仍为**待发布**：历史 Android Release keystore 缺失，不能生成可覆盖旧 APK 的 `2.0.23/code26`；物理 Android/OEM、真实手机→服务器→Windows Desktop 控制链路和真实媒体样本未验收；因此不能把本候选称为“全环境无遗留”或直接发布 Android。
+截至 2026-12-28，本工作副本的功能代码、文档、自动化测试、服务端 schema7 候选、本机 Windows 安装和 Android Release 包已完成复核。Node 全量测试、Android 单测/Debug/Release 构建/lint、Electron renderer、性能短测、Trace/记录生命周期和服务器只读健康检查均有新证据。当前服务器已发布 Windows `2.0.25` 与 Android `2.0.23/code26`；Android Release 使用历史签名材料，证书指纹与旧版一致。物理 Android/OEM、真实手机→服务器→Windows Desktop 控制链路和真实媒体样本仍未验收，因此不能把本候选称为“全环境无遗留”。
 
 本页只记录可复核事实。合成服务、模拟器和本机性能不等同于生产 SLA；指定的“测试会话”验收只证明本机 Codex app-tools 写入，不代替手机链路。
 
@@ -13,7 +13,7 @@
 | 协议 | `codex-assistant.v4` | 严格版本切换，旧 v3 请求按设计返回 404 |
 | 服务端 | SQLite schema `7` | schema6→7 一次性历史整理、活动记录 30 天保留、归档 30 天恢复窗口 |
 | Windows | `2.0.25` | 安装器已构建并覆盖安装到本机，服务器下载站已发布，载荷/大小/缓存核对通过 |
-| Android | `2.0.23` / `versionCode=26` | Debug 构建与模拟器验收通过；Release 签名材料缺失 |
+| Android | `2.0.23` / `versionCode=26` | Release 构建、`apksigner` 证书核对、服务器发布与公网完整下载校验通过；模拟器验收通过 |
 
 ## 功能验收矩阵
 
@@ -44,6 +44,7 @@
 | `npm run test:ui` | 通过，`errors=[]`，1000 条列表刷新约 79 ms |
 | `electron-builder --win nsis` | `2.0.25` 构建通过，明确未签名 |
 | Android Gradle 质量门 | Kotlin 格式、37 项单测、Debug APK、lint 均通过；lint 0 error、2 warning |
+| Android Release | `2.0.23` / `versionCode=26`，APK v2 签名；证书 SHA-256 `70583e1c9f036ded3d63227b1b354218a0bb47d9fb6cbc3f88841078dad45cda`；SHA-256 `34946366f351ebb7cf4005281e11ddf330912c9aae346cc30661c0c15beb80db` | 通过 |
 
 ## 性能与稳定性
 
@@ -59,7 +60,7 @@
 
 - 生产 SQLite 一致备份已完成，备份 `integrity=ok`；schema6→7 副本迁移演练通过，未直接用空库替换原库。
 - 当前服务器 `systemd` 服务为 `active`，回环和公网 `/codex-assistant/health` 均返回 `codex-assistant.v4`。
-- 服务器联合下载清单已原子切换到 Windows `2.0.25`，公网响应为 `200`、`Content-Length=121460501`、一年 `immutable` 缓存；Android 条目仍为已验证的 `2.0.21/code24`，没有伪装新签名包。
+- 服务器联合下载清单已原子切换到 Windows `2.0.25` 与 Android `2.0.23/code26`；公网完整下载、大小、缓存和 SHA-256 校验均通过，Android 没有使用替代签名包。
 - 当前线上指标：活动任务 `83`、期内归档 `299`、事件 `344,933`、Trace span 约 `100,185`、`traceFailedExports=0`、`traceUploadFailures=0`。
 - 当前数据库 schema=`7`，表集合为 `devices`、`record_archive`、`record_archive_events`、`record_suppressions`、`task_events`、`tasks`、`trace_spans`，`integrity_check=ok`。
 - 部署脚本现在会在切换前备份主库/WAL/SHM，先做离线迁移演练；健康检查最多等待 120 秒，失败时输出 systemd/journal，并清理 SQLite 主文件及 WAL/SHM 侧车。
@@ -70,11 +71,11 @@
 |---|---|---|
 | 高危依赖 | 已处理；官方 npm 全量审计 0 项 | 已升级到当前可验证的打包链；后续优先升级稳定修复，不回退到含公告旧版 |
 | Windows 包 | 已构建、哈希和载荷核对，本机已安装并发布服务器 | 安装器明确未签名，正式分发前需按组织签名要求处理 |
-| Android Release | 阻塞 | 必须提供原历史 keystore、storePassword、keyAlias、keyPassword；不生成替代签名 |
+| Android Release | 已通过 | 历史签名材料已找到；`apksigner` 证书与旧 APK 一致，安装包已发布并完成公网完整下载校验 |
 | 服务器服务 | 已部署候选并健康 | 后续部署脚本可重复执行；保留不可变 release 和备份用于回滚 |
 | 物理设备 | 未覆盖 | 需要真实 Android/OEM、息屏/电池/移动网络和真实媒体样本 |
 | 手机→Desktop真实链路 | 未覆盖 | 需要手机端、反代、在线 Desktop 和明确测试会话同时在线；不自动重发 |
-| Git 提交/推送 | 尚未执行 | 仅在发布门满足后提交并推送，避免把未签名候选标成正式版本 |
+| Git 提交/推送 | 待执行本轮同步 | Android 发布门已满足；提交前仅保留文档状态更新，不把未验收的真机链路写成已完成 |
 
 ## 资源清理与文档核对
 

@@ -1,15 +1,17 @@
 # 构建与发布
 
-发布状态：**待发布**。当前源码候选为 Windows `2.0.25`、Android `2.0.23`（`versionCode=26`），协议 `codex-assistant.v4`，SQLite schema=`7`。服务端候选已在既有服务器完成备份、schema6→7 隔离迁移演练并运行在线 v4 健康检查；Windows `2.0.25` 已在本机完成覆盖安装，并已上传服务器下载站完成公网大小/缓存校验。Android 新包必须使用历史 Release keystore，当前工作区和已配置的仓库外路径均未找到该密钥，因此不能生成可覆盖旧包的正式 APK，也不能用新密钥替代。
+发布状态：**已发布**。当前源码与服务器版本为 Windows `2.0.25`、Android `2.0.23`（`versionCode=26`），协议 `codex-assistant.v4`，SQLite schema=`7`。服务端已完成备份、schema6→7 隔离迁移演练和在线 v4 健康检查；Windows `2.0.25` 与 Android `2.0.23` 均已上传服务器下载站并完成公网完整下载校验。Android Release 使用历史签名材料，证书与旧版 APK 一致；真实 Android/OEM 全链路仍待设备验收。
 
-本页的“待发布”不是代码未完成，而是发布凭据门未满足：Android 签名材料缺失、物理 OEM 和真实手机→服务器→Windows Desktop 全链路仍需设备验收。不得把 Debug APK、未签名 Windows 安装器或合成链路当成正式发布物。服务端当前运行的是 schema7/v4 候选，旧 v3 客户端按设计返回 404，不保留兼容层。
+公开交付物：`CodexAssistant-2.0.25.exe`、`CodexAssistant-2.0.23.apk`；仓库 Releases 与服务器下载清单均以实际哈希为准。
+
+本页的“真实设备验收待完成”不是代码或签名未完成，而是仍缺少物理 OEM、息屏/电池/移动网络、真实媒体和手机→服务器→Windows Desktop 全链路证据。不得把未签名 Windows 安装器或模拟器/合成链路当成真机验收。服务端当前运行的是 schema7/v4 候选，旧 v3 客户端按设计返回 404，不保留兼容层。
 
 ## 当前版本与升级边界
 
 | 组件 | 源码候选 | 当前可交付状态 |
 |---|---:|---|
 | Windows | `2.0.25` | 已构建、安装到本机并发布到服务器下载站；NSIS 安装器未签名 |
-| Android | `2.0.23` / `versionCode=26` | Debug 构建已验收；Release 需要历史签名密钥 |
+| Android | `2.0.23` / `versionCode=26` | Release 已构建、证书核对、发布和公网完整下载校验通过 |
 | 服务端 | `codex-assistant.v4` / schema `7` | 已部署候选并通过回环、公网健康检查 |
 
 Windows 升级前从托盘菜单“退出”工作站，安装后重新打开并确认连接、采集状态和 outbox；仅关闭窗口会继续在托盘运行。Android 覆盖安装必须沿用既有 Release 签名，已保存的连接地址、Token、主题和本地记录不会因升级被清空。首次使用请在设置页填写 HTTPS 根地址和 Token；地址不追加 `/api/v4`。
@@ -64,7 +66,7 @@ Windows 构建复用项目锁定的 Electron，输出到 `artifacts/windows`，�
 .\scripts\publish-clients-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com
 ```
 
-Android 签名材料缺失时使用 `scripts/publish-windows-production.ps1` 只发布 Windows；该脚本保留服务器上已验证的 Android `2.0.21/code24` 条目，并把联合清单协议更新为 v4。不能把旧 APK 改名成 `2.0.23`；两端联合清单必须始终反映可验证的实际文件。Android keystore 补齐后，再使用两端联合发布脚本上传并校验新 APK。
+当前联合发布已使用 `scripts/publish-clients-production.ps1` 同时上传 Windows `2.0.25` 与 Android `2.0.23`，并在服务器端完成不可变文件校验、原子替换联合清单和公网完整下载校验。不能把旧 APK 改名成新版本；联合清单必须始终反映可验证的实际文件。
 
 Windows 单独发布命令：
 

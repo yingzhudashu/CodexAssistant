@@ -2,11 +2,13 @@
 
 Windows 工作站采集 Codex 任务进度，经过脱敏、持久化 outbox 和 HTTPS 上传，由 Fastify/SQLite 服务保存，再以 WebSocket 同步给 Android。Windows 和 Android 均支持执行计划、按需回合摘要、消息发送、结构化交互、连接设置及主题切换。
 
-发布状态：**待发布**。Windows **2.0.25**、Android **2.0.23**（Android versionCode **26**）；协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。服务已部署并完成 schema6→7 备份/隔离演练/线上健康验收，Windows 2.0.25 已安装到本机；Android Release 因历史签名 keystore 缺失而未生成，不能用新签名冒充升级包。
+发布状态：**已发布**。Windows **2.0.25**、Android **2.0.23**（Android versionCode **26**）；协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。服务已部署并完成 schema6→7 备份/隔离演练/线上健康验收，Windows 2.0.25 已安装到本机；Android Release 已使用历史签名材料构建并验证，证书与旧版一致。真实 Android/OEM 全链路仍待设备验收。
 
 当前工作副本包含 Windows 依赖维护（Electron 44.13.3、electron-builder 27.0.0-alpha.18、ws 8.23.4、semver 7.8.6）、Android 记录生命周期/媒体中继/快照同步，以及 Codex 当前 `codex-app-tools-<UUID>` 管道发现修复。官方 npm registry 的生产依赖和全量依赖审计均为 0 项；待上游稳定版可验证后继续升级打包链。
 
-服务器下载清单已切换到 Windows `2.0.25` 和协议 v4；Android 仍保留已验证的 `2.0.21/code24`，等待原 Release keystore 后再上传 `2.0.23/code26`。Windows安装器未签名，Android必须使用既有Release签名。升级和签名边界见[发布说明](docs/release.zh-CN.md)，当前证据见[验收记录](docs/acceptance.zh-CN.md)。
+服务器下载清单已原子切换到 Windows `2.0.25`、Android `2.0.23/code26` 和协议 v4，两个安装包均已完成公网完整下载校验。Windows 安装器未签名；Android 使用既有 Release 签名。升级和签名边界见[发布说明](docs/release.zh-CN.md)，当前证据见[验收记录](docs/acceptance.zh-CN.md)。
+
+公开交付物：`CodexAssistant-2.0.25.exe`、`CodexAssistant-2.0.23.apk`；仓库 Releases 与服务器下载清单均以实际哈希为准。
 
 ## 使用边界
 

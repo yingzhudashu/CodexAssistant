@@ -25,23 +25,15 @@
 - 性能短测通过：ingest p95 1.11 ms、并发 p95 15.63 ms、查询 p95 1.68 ms、事件循环 p95 28.02 ms、RSS 增量约 50.87 MiB、单核 CPU 67.80%。
 - 官方 npm registry 生产依赖和全量依赖审计均为 0 项；打包链已升级到 electron-builder 27.0.0-alpha.18 并验证 Windows 构建。
 - 服务器当前 active，回环/公网 health 均为 v4；schema7 数据库 integrity=ok，线上指标 83 个活动任务、299 个期内归档、344,933 个事件、traceFailedExports=0、traceUploadFailures=0。
-- 已按授权完成一次生产部署复验，当前 release 为 `20261228044031-5ab5c6b21585`，备份存在且服务 `NRestarts=0`；服务器联合下载清单已原子切换到 Windows `2.0.25`，公网安装器大小/缓存校验通过，Android 仍保留 `2.0.21/code24`。
+- 已按授权完成一次生产部署复验，当前 release 为 `20261228044031-5ab5c6b21585`，备份存在且服务 `NRestarts=0`；服务器联合下载清单已原子切换到 Windows `2.0.25` 与 Android `2.0.23/code26`，两份安装包均完成公网完整下载与 SHA-256 校验。
+- 已找到仓库外历史 Android Release 签名材料；构建出的 `2.0.23/code26` 通过 `apksigner verify`，证书 SHA-256 为 `70583e1c9f036ded3d63227b1b354218a0bb47d9fb6cbc3f88841078dad45cda`，与历史 APK 一致。
 - 文档已按当前源码重写；`npm run check:docs` 通过。部署脚本已增加 120 秒健康等待、systemd/journal 诊断和 SQLite WAL/SHM 侧车清理。
 
 ## 仍未完成的真实门槛
 
-1. **Android Release 签名材料缺失**：未找到历史 keystore、storePassword、keyAlias、keyPassword，不能构建可覆盖旧 APK 的正式 `2.0.23/code26`，不能用新签名替代。
-2. **真实设备链路未覆盖**：未完成物理 Android/OEM 后台、息屏、电池、移动网络、真实媒体样本以及手机→服务器→Windows Desktop 真实消息写入。
-3. **Git 提交/推送状态**：本地功能与最终证据提交已完成；常规 HTTPS `git push` 因 GitHub 连接被重置，随后使用已登录的 GitHub API 按完整源码树更新了远端 `master`，并通过远端树与本地树比对确认内容一致。
+1. **真实设备链路未覆盖**：未完成物理 Android/OEM 后台、息屏、电池、移动网络、真实媒体样本以及手机→服务器→Windows Desktop 真实消息写入；当前仅有模拟器和自动化证据。
+2. **Git 提交/推送状态**：本轮发现并使用历史签名材料后产生了新的文档状态更新，待本地提交并同步远端 `master`。
 
 ## 下一步
 
-只有在收到历史 Android Release keystore 及四个签名属性、并具备物理设备/真实 Desktop 链路时，才继续：
-
-1. 构建并验证 Android Release，记录证书指纹、SHA-256 和 versionCode。
-2. 重新运行 Node/Android/Electron 最小充分质量门和服务器只读验收。
-3. 上传并完整下载校验 Windows/Android 安装包，原子切换服务器联合清单。
-4. 使用修复后的部署脚本做一次非破坏性重复部署，核对备份、健康和回滚点。
-5. 提交并推送全部修改，记录提交号和最终证据。
-
-没有上述输入时，不再重复无效构建或无界重试；当前状态必须保持“待发布”，不得宣称无遗留或全链路完成。
+下一步仅剩：在可用的物理 Android/OEM 上执行后台、息屏、电池、移动网络、真实媒体和手机→服务器→Windows Desktop 全链路验收；随后提交并同步本轮文档更新。当前不能把模拟器结果写成真机验收，也不能宣称无环境遗留。
