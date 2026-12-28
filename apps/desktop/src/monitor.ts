@@ -5,6 +5,7 @@ import type {
   IngestEvent,
   InteractionRequest,
   InteractionResult,
+  MediaAttachment,
   PlanStep,
   TaskSnapshot,
   TraceContext,
@@ -13,12 +14,15 @@ import type {
 import {
   IngestEventSchema,
   IngestResponseSchema,
+  MediaUploadResponseSchema,
   TraceSpanReceiptSchema,
   parseStrict,
   safeTraceSpan,
   type IngestResponse,
+  type MediaUploadResponse,
   type TraceSpanReceipt,
 } from "@codex-assistant/protocol";
+import { projectMobileDetail } from "./mobile-media.js";
 import {
   CodexAppServer,
   type AppServerItem,
@@ -333,16 +337,54 @@ export class Monitor {
   async readDetail(
     threadId: string,
     cursor?: string,
-  ): Promise<{ turns: unknown[]; cursor?: string }> {
+  ): Promise<{ turns: unknown[]; cursor?: string; media: MediaAttachment[] }> {
     await this.#server.start();
     const value = (await this.#server.listTurns(threadId, cursor)) as {
       data?: unknown[];
       nextCursor?: string | null;
     };
+    const projection = await projectMobileDetail(
+      Array.isArray(value.data) ? value.data : [],
+      (name, mimeType, bytes) => this.#uploadMobileMedia(name, mimeType, bytes),
+    );
     return {
-      turns: Array.isArray(value.data) ? value.data : [],
+      turns: projection.turns,
+      media: projection.media,
       ...(value.nextCursor ? { cursor: value.nextCursor } : {}),
     };
+  }
+
+  async #uploadMobileMedia(
+    name: string,
+    mimeType: string,
+    bytes: Buffer,
+  ): Promise<MediaAttachment> {
+    const response = await fetch(
+      `${this.#apiUrl}/codex-assistant/api/v4/media`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${this.#token}`,
+          "content-type": "application/octet-stream",
+          "x-codex-media-name": encodeURIComponent(name),
+          "x-codex-media-type": mimeType,
+        },
+        body: new Uint8Array(bytes),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) throw new Error("MEDIA_RELAY_REJECTED");
+    const receipt = parseStrict<MediaUploadResponse>(
+      MediaUploadResponseSchema,
+      await response.json(),
+    );
+    if (
+      !receipt ||
+      receipt.accepted !== true ||
+      receipt.media.status !== "ready"
+    )
+      throw new Error("MEDIA_RELAY_INVALID_RECEIPT");
+    return receipt.media;
   }
 
   get workstationReady(): boolean {
@@ -395,7 +437,7 @@ export class Monitor {
       -readonly [K in keyof InteractionResult]: InteractionResult[K];
     } = {
       type: "interaction.result",
-      protocolVersion: "codex-assistant.v3",
+      protocolVersion: "codex-assistant.v4",
       requestId,
       threadId,
       status: "expired",
@@ -441,7 +483,7 @@ export class Monitor {
       this.#interactions.delete(id);
       this.#sendControl({
         type: "interaction.result",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         requestId: id,
         threadId: pending.request.threadId,
         status: "expired",
@@ -456,7 +498,7 @@ export class Monitor {
       this.#controlRetry = undefined;
     }
     const url =
-      this.#apiUrl.replace(/^http/, "ws") + "/codex-assistant/api/v3/stream";
+      this.#apiUrl.replace(/^http/, "ws") + "/codex-assistant/api/v4/stream";
     const socket = new WebSocket(url);
     this.#controlSocket = socket;
     this.#onControlStatus(false);
@@ -464,7 +506,7 @@ export class Monitor {
       socket.send(
         JSON.stringify({
           type: "auth",
-          protocolVersion: "codex-assistant.v3",
+          protocolVersion: "codex-assistant.v4",
           token: this.#token,
         }),
       );
@@ -476,14 +518,14 @@ export class Monitor {
           socket.send(
             JSON.stringify({
               type: "subscribe",
-              protocolVersion: "codex-assistant.v3",
+              protocolVersion: "codex-assistant.v4",
               after: 0,
             }),
           );
           socket.send(
             JSON.stringify({
               type: "role",
-              protocolVersion: "codex-assistant.v3",
+              protocolVersion: "codex-assistant.v4",
               role: "desktop",
             }),
           );
@@ -526,7 +568,7 @@ export class Monitor {
               socket.send(
                 JSON.stringify({
                   type: "result",
-                  protocolVersion: "codex-assistant.v3",
+                  protocolVersion: "codex-assistant.v4",
                   requestId: message.requestId,
                   threadId: message.threadId,
                   status: "started",
@@ -538,7 +580,7 @@ export class Monitor {
               socket.send(
                 JSON.stringify({
                   type: "result",
-                  protocolVersion: "codex-assistant.v3",
+                  protocolVersion: "codex-assistant.v4",
                   requestId: message.requestId,
                   threadId: message.threadId,
                   status: "failed",
@@ -561,7 +603,7 @@ export class Monitor {
               socket.send(
                 JSON.stringify({
                   type: "detail",
-                  protocolVersion: "codex-assistant.v3",
+                  protocolVersion: "codex-assistant.v4",
                   requestId: message.requestId,
                   threadId: message.threadId,
                   turns: detail.turns,
@@ -573,7 +615,7 @@ export class Monitor {
               socket.send(
                 JSON.stringify({
                   type: "result",
-                  protocolVersion: "codex-assistant.v3",
+                  protocolVersion: "codex-assistant.v4",
                   requestId: message.requestId,
                   threadId: message.threadId,
                   status: "failed",
@@ -1223,7 +1265,7 @@ export class Monitor {
     });
     this.#outbox.fingerprints[task.id] = nextFingerprint;
     this.#outbox.events.push({
-      protocolVersion: "codex-assistant.v3",
+      protocolVersion: "codex-assistant.v4",
       deviceId: this.#deviceId,
       localSequence: this.#outbox.nextSequence++,
       occurredAt: new Date().toISOString(),
@@ -1256,7 +1298,7 @@ export class Monitor {
         let phase: "request" | "response" | "receipt" = "request";
         try {
           const response = await fetch(
-            `${this.#apiUrl}/codex-assistant/api/v3/events`,
+            `${this.#apiUrl}/codex-assistant/api/v4/events`,
             {
               method: "POST",
               headers: {
@@ -1367,7 +1409,7 @@ export class Monitor {
     let phase: "request" | "response" | "receipt" = "request";
     try {
       const response = await fetch(
-        `${this.#apiUrl}/codex-assistant/api/v3/traces/spans`,
+        `${this.#apiUrl}/codex-assistant/api/v4/traces/spans`,
         {
           method: "POST",
           headers: {
@@ -1375,7 +1417,7 @@ export class Monitor {
             "content-type": "application/json",
           },
           body: JSON.stringify({
-            protocolVersion: "codex-assistant.v3",
+            protocolVersion: "codex-assistant.v4",
             spans,
           }),
           signal: AbortSignal.any([

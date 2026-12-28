@@ -1,30 +1,20 @@
 # 构建与发布
 
-发布状态：**已发布**。Windows `2.0.23`、Android `2.0.21`（`versionCode=24`），协议 `codex-assistant.v3`，SQLite schema=6。2026-10-23按用户追加授权完成服务端部署、客户端发布及公网验收。
+发布状态：**待发布**。当前源码候选为 Windows `2.0.25`、Android `2.0.23`（`versionCode=26`），协议 `codex-assistant.v4`，SQLite schema=`7`。服务端候选已在既有服务器完成备份、schema6→7 隔离迁移演练并运行在线 v4 健康检查；Windows `2.0.25` 已在本机完成覆盖安装，并已上传服务器下载站完成公网大小/缓存校验。Android 新包必须使用历史 Release keystore，当前工作区和已配置的仓库外路径均未找到该密钥，因此不能生成可覆盖旧包的正式 APK，也不能用新密钥替代。
 
-服务器联合清单与 GitHub **Releases → v2.0.23 → Assets** 提供 `CodexAssistant-2.0.23.exe`、`CodexAssistant-2.0.21.apk` 和校验值。版本化文件不可覆盖同名不同字节。两端安装包经过公网完整下载校验；旧发行保留，不能用旧包验收代替本轮证据。
+本页的“待发布”不是代码未完成，而是发布凭据门未满足：Android 签名材料缺失、物理 OEM 和真实手机→服务器→Windows Desktop 全链路仍需设备验收。不得把 Debug APK、未签名 Windows 安装器或合成链路当成正式发布物。服务端当前运行的是 schema7/v4 候选，旧 v3 客户端按设计返回 404，不保留兼容层。
 
-## 客户端升级指引
+## 当前版本与升级边界
 
-|组件|当前发行与升级操作|
-|---|---|
-|Windows|服务器清单提供2.0.23，应用标识为`site.codexassistant`。安装器未签名；升级前从托盘退出，并保留本地连接配置和outbox。真实覆盖安装未在对应版本的历史验证。|
-|Android|服务器清单提供2.0.21/code24，使用原Release签名；首次使用的服务地址为空，需自行填写。已保存的连接配置不会因默认值清空而删除。|
-|服务端|协议v3、schema6；生产release已部署，业务数据原位保留且未执行migration。|
+| 组件 | 源码候选 | 当前可交付状态 |
+|---|---:|---|
+| Windows | `2.0.25` | 已构建、安装到本机并发布到服务器下载站；NSIS 安装器未签名 |
+| Android | `2.0.23` / `versionCode=26` | Debug 构建已验收；Release 需要历史签名密钥 |
+| 服务端 | `codex-assistant.v4` / schema `7` | 已部署候选并通过回环、公网健康检查 |
 
-Windows在“关于与更新”、Android在设置页点击“检查更新”后，通过系统浏览器下载安装包，也可使用本页下载链接。应用不会静默安装更新。Windows升级前从托盘菜单“退出”停止工作站，安装后重新打开并检查连接和采集状态；仅关闭窗口会继续在托盘运行。Android安装后打开应用，确认连接成功，并在设置→通知核对系统通知权限、提醒渠道和电池优化状态；需要息屏及时接收时，点击“允许后台持续连接”并在系统界面确认。部分厂商还需设置自启动和后台运行权限，排查方式见[运维手册](operations.zh-CN.md#android-生命周期)。
+Windows 升级前从托盘菜单“退出”工作站，安装后重新打开并确认连接、采集状态和 outbox；仅关闭窗口会继续在托盘运行。Android 覆盖安装必须沿用既有 Release 签名，已保存的连接地址、Token、主题和本地记录不会因升级被清空。首次使用请在设置页填写 HTTPS 根地址和 Token；地址不追加 `/api/v4`。
 
-Android正式包使用既有Release签名；Debug包与正式包签名不同，不能覆盖安装。不要通过卸载应用来处理普通通知延迟，先按运维指引检查连接和系统限制。覆盖安装、真实手机长期后台运行的实测范围以[验收记录](acceptance.zh-CN.md#未覆盖与发布门槛)为准。
-
-构建源码、生成安装包、上传服务器下载站点和部署服务端是不同操作。客户端代码变化后先提高对应版本再构建；同名安装包不可用不同字节覆盖，私人部署记录和凭据不随安装包上传。正式服务器部署保留所有既有不可变服务release以供回滚；清理旧release需另行检查和操作。
-
-## GitHub Releases
-
-发布前核对两端源码版本与构建manifest，解开APK及Windows安装器的应用载荷检查私人域名、标识、个人路径和凭据形状；签名校验与SHA-256校验分别执行。仓库历史脱敏不会改变旧安装包，禁止把旧包直接重命名为新版本。
-
-使用已配置的Git凭据或凭据管理器授权官方GitHub API。先创建草稿Release，上传两份安装包及 `SHA256SUMS.txt`，核对附件大小和服务器SHA-256；版本标签必须指向对应源码提交，确认附件完整后再公开。发布后再次核对Release、标签和资产状态，并下载校验文件。原始报告、含真实仓库坐标的操作记录和构建manifest保存在忽略的artifacts目录或仓库外，不进入源码提交。
-
-公开材料使用本仓库Releases入口描述下载位置，不写入维护者账号、私人域名或Git凭据。版本化发布附件与私有服务器清单分别管理，GitHub发行不会自动改写私人服务器的下载地址。
+Android 正式包安装后检查通知权限、前台服务通知渠道和电池优化状态。需要息屏持续同步时，打开“允许后台持续连接”，并按设备厂商要求允许自启动和后台运行。普通通知延迟先按[运维手册](operations.zh-CN.md#android-生命周期)排查，不要卸载应用。
 
 ## 质量门
 
@@ -36,12 +26,22 @@ npm run check:format
 npm run check:docs
 npm run check:privacy
 npm run check:design
+npm audit --omit=dev --registry=https://registry.npmjs.org
+npm audit --registry=https://registry.npmjs.org
 python docs/frontend-design/validate.py
 npm run test:ui
 npm run perf:server
 ```
 
-Android 在 android 目录执行 `.\gradlew.bat checkKotlinFormat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`。记录实际通过数、警告和测试边界；不得以构建成功替代真机或消息发送验收。
+当前官方 npm registry 的生产依赖和全量依赖审计均为 0 项；Electron 打包链已升级到 `electron-builder 27.0.0-alpha.18` 并完成构建验证。若后续上游稳定版提供同等修复，应优先升级到稳定版；在稳定版可验证前，不再为了“看起来稳定”降级到含已知高危公告的旧主版本。任何新的高危公告都必须先升级；没有安全升级且确认不影响产品构建时，才允许降级，并需重新跑完整构建与测试。
+
+Android 在 `android` 目录执行：
+
+```powershell
+.\gradlew.bat checkKotlinFormat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+构建通过不等于真实手机验收；必须同时记录模拟器/真机、消息链路、后台生命周期和签名校验结果。
 
 ## 安装包
 
@@ -50,30 +50,42 @@ Android 在 android 目录执行 `.\gradlew.bat checkKotlinFormat :app:testDebug
 .\scripts\build-android-production.ps1 -SigningProperties C:\secure\codexassistant\android-release.properties
 ```
 
-Windows 构建复用项目安装的同版本 Electron，打包 NSIS 至 artifacts/windows，记录体积、SHA-256、signatureStatus。当前配置明确未签名（NotSigned），不能声称可信发布者；不自动安装到本机。构建先清理 dist，避免旧产物递归装入安装包。
-
-Android Release 使用仓库外 keystore、R8 和 apksigner 校验，输出 artifacts/android。缺签名材料直接失败，不创建替代签名、不冒充 release。Debug APK 用调试签名；若与已安装包签名不同，不能覆盖安装。仅专用模拟器可以重置合成测试应用。
+Windows 构建复用项目锁定的 Electron，输出到 `artifacts/windows`，记录大小、SHA-256 和 `signatureStatus=NotSigned`。Android Release 构建从仓库外读取 keystore 和四个签名属性，执行 R8 与 `apksigner verify`，输出到 `artifacts/android`；缺任一材料立即失败，不创建替代签名，不把 Debug APK 冒充 Release。
 
 ## 联合下载清单
 
-服务器目录 `/srv/www/codex-assistant/downloads`。版本化文件不可变，不能覆盖同名不同字节的包。先上传并完整下载比对 SHA-256，再以临时文件加 rename 原子替换无 BOM 的 manifest.json；清单 no-store，安装包一年 immutable 缓存。
+服务器下载目录为 `/srv/www/codex-assistant/downloads`。版本化文件不可覆盖同名不同字节的包；先上传到独立临时目录并完整校验 SHA-256，再以无 BOM 临时文件原子替换 `manifest.json`。清单使用 `no-store`，安装包使用一年 `immutable` 缓存。
 
-联合清单包含 product、protocolVersion、releasedAt、顶层 Windows version、downloads.windows/android；平台项包含 url、file、sha256、sizeBytes、versionName，Windows 附 signatureStatus，Android 附递增 versionCode。两份本地构建 manifest 不是联合清单。只发布一端时保留另一端经核实的完整信息。
+联合清单包含 `product`、`protocolVersion`、`releasedAt`、`downloads.windows` 和 `downloads.android`。平台项必须包含 `url`、`file`、`sha256`、`sizeBytes`、`versionName`；Windows 还要有 `signatureStatus`，Android 还要有递增 `versionCode`。脚本拒绝版本倒退和同名不同字节覆盖；上传失败保留旧清单和临时现场。
 
-当前两端联合发布使用 `scripts/publish-clients-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com`。主机和HTTPS根地址均须显式传入，示例值不是可用的生产配置。脚本核对源码版本、本地文件大小和哈希，再上传到独立临时目录；拒绝版本倒退及覆盖同名不同内容的安装包。经公网HTTPS完整下载校验两份安装包后，原子切换联合清单，并从本机再次检查公网清单。上传或包校验失败时保留旧清单及现场；原始产物清单位于artifacts，不写入源码。
+发布命令（主机和 HTTPS 根地址必须使用本机 SSH 配置中的真实值）：
 
-Windows 用 semver 比较版本，Android 用 versionCode；无效清单报错。下载仅交给系统浏览器，应用不自动安装或验证下载哈希。只有清单成功返回后才能提示是否有更新。
+```powershell
+.\scripts\publish-clients-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com
+```
 
-## 服务端与回滚
+Android 签名材料缺失时使用 `scripts/publish-windows-production.ps1` 只发布 Windows；该脚本保留服务器上已验证的 Android `2.0.21/code24` 条目，并把联合清单协议更新为 v4。不能把旧 APK 改名成 `2.0.23`；两端联合清单必须始终反映可验证的实际文件。Android keystore 补齐后，再使用两端联合发布脚本上传并校验新 APK。
 
-`scripts/deploy-production.ps1` 会修改目标服务器，依赖 SSH/scp/sudo、配置中 Node 路径和既有主站 Nginx 文件；调用前必须明确目标和发布授权。本轮已获授权并完成部署。构建、数据库一致备份、版本结构校验、回环/公网健康检查均通过，线上只读验收覆盖鉴权、HTTP/WS快照、Trace和订阅释放。
+Windows 单独发布命令：
 
-脚本安装不可变 release，记录原 current，并备份 systemd unit、Nginx snippet/主配置至 `/var/backups/codex-assistant/<release-id>`。版本不匹配时在服务与配置切换前退出，原库及 WAL/SHM 保持原位；同 schema 发布也不清空业务数据。失败时恢复配置和 current，保留当前数据库。回滚是部署故障恢复，不是协议兼容或迁移。
+```powershell
+.\scripts\publish-windows-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com
+```
 
-成功后检查回环/公网 health、Token 鉴权、实际快照；客户端消息还需单独明确授权的验收会话。真实 OEM 后台、签名信任、生产资源限额分别验收。
+## 服务端部署与回滚
 
-`scripts/acceptance/production-readonly.mjs` 在目标服务器执行，读取既有环境凭据，检查公网鉴权、HTTP/WS 快照、Trace 父节点及订阅释放。只输出计数与布尔结果，不写业务事件、不发送消息、不打印任务正文或 Token；执行方式见[验收脚本说明](../scripts/acceptance/README.md#生产部署后只读检查)。
+```powershell
+.\scripts\deploy-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com -NginxConfig /etc/nginx/sites-available/codex-assistant.conf
+```
 
-安装包不提交Git源代码历史，服务器文件与版本清单独立发布；原始报告不公开。真实部署地址、SSH别名、站点配置文件名、release和备份标识、业务计数仅保存于仓库外。GitHub v2.0.23公开资产与服务器Windows 2.0.23 / Android 2.0.21清单分别管理，两者指向本轮相同安装包。Windows安装器未签名且真实覆盖安装需单独验收。
+脚本使用既有 SSH 配置、公钥认证、`scp`、`sudo` 和固定 Node 22 路径。切换前备份 systemd、Nginx 配置以及 SQLite 主库/WAL/SHM，并使用 SQLite backup API 检查 `integrity=ok`。schema6 仅允许一次性前向整理到 schema7：先在一致快照上演练并检查表集合、schema 和完整性，再切换服务；未知 schema 或表集合直接中止，原库保持原位。健康检查最多等待 120 秒，失败时输出 systemd/journal 证据并保留备份，不删除旧 release。
 
-需要保留最终交付物时先复制到工作区之外，再执行 `npm run clean -- -WhatIf` / `npm run clean`。
+服务健康必须同时满足回环和公网 `/codex-assistant/health` 返回 `protocolVersion=codex-assistant.v4`；客户端消息发送还要使用明确授权的测试会话。回滚只用于部署故障恢复，不是协议兼容层或静默数据重置。
+
+## GitHub Releases
+
+正式发布前检查源码版本、构建 manifest、APK 证书指纹、Windows 载荷版本、大小和 SHA-256。先创建草稿 Release，上传两份已签名/校验的安装包和 `SHA256SUMS.txt`，再核对标签和附件；原始报告、私有仓库坐标、Token、SSH 信息只保存在仓库外或忽略的证据目录。
+
+公开材料只引用本仓库 Releases 入口，不写维护者账号、私有域名或凭据。GitHub Release 与私有服务器下载清单分别管理，任何一方都不能用旧包改名冒充新版本。
+
+需要保留交付物时先复制到工作区之外，再执行 `npm run clean -- -WhatIf` / `npm run clean`。清理不得删除数据库备份、发布回滚点或最终验收证据。

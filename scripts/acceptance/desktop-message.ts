@@ -18,20 +18,20 @@ server.app.post('/acceptance/mode', async request => { mode = (request.body as {
 server.app.post('/acceptance/disconnect', async () => { for (const peer of server.app.websocketServer.clients) peer.close(); return { closed: true }; });
 await server.app.listen({ host: '127.0.0.1', port: 33241 });
 const now = new Date().toISOString();
-await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v3/events', headers: { authorization: `Bearer ${token}` }, payload: {
-  protocolVersion: 'codex-assistant.v3', deviceId: 'acceptance', localSequence: 1, occurredAt: now,
+await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: {
+  protocolVersion: 'codex-assistant.v4', deviceId: 'acceptance', localSequence: 1, occurredAt: now,
   trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' },
   task: { id: threadId, title: 'Desktop 消息验收', status: 'running', runtimeStatus: 'active', activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: now, changedAt: now },
 } });
-const ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v3/stream');
+const ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v4/stream');
 const send = (value: unknown) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value)); };
-ws.on('open', () => send({ type: 'auth', protocolVersion: 'codex-assistant.v3', token }));
+ws.on('open', () => send({ type: 'auth', protocolVersion: 'codex-assistant.v4', token }));
 ws.on('message', async raw => {
   const message = JSON.parse(String(raw));
   if (message.type === 'authenticated') {
-    send({ type: 'subscribe', protocolVersion: 'codex-assistant.v3', after: 0 }); send({ type: 'role', protocolVersion: 'codex-assistant.v3', role: 'desktop' });
+    send({ type: 'subscribe', protocolVersion: 'codex-assistant.v4', after: 0 }); send({ type: 'role', protocolVersion: 'codex-assistant.v4', role: 'desktop' });
   }
-  if (message.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v3', requestId: message.requestId, threadId, turns: [] });
+  if (message.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v4', requestId: message.requestId, threadId, turns: [] });
   if (message.type !== 'send') return;
   const start = performance.now(); let status = 'failed'; let error: string | undefined;
   try {
@@ -42,7 +42,7 @@ ws.on('message', async raw => {
     status = 'started';
   } catch (e) { error = e instanceof Error ? e.message : '发送未确认'; }
   results.push({ requestId: message.requestId, status, elapsedMs: Math.round(performance.now() - start) });
-  send({ type: 'result', protocolVersion: 'codex-assistant.v3', requestId: message.requestId, threadId, status, ...(error ? { error } : {}) });
+  send({ type: 'result', protocolVersion: 'codex-assistant.v4', requestId: message.requestId, threadId, status, ...(error ? { error } : {}) });
   await mkdir('artifacts/acceptance-2026-09-13', { recursive: true });
   await writeFile('artifacts/acceptance/android-desktop-results.json', JSON.stringify(results, null, 2) + '\n');
 });

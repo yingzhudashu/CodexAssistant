@@ -187,9 +187,8 @@ class SyncForegroundService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (
             !androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled() ||
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    manager.getNotificationChannel(EVENT_CHANNEL_ID)?.importance ==
-                        NotificationManager.IMPORTANCE_NONE
+                manager.getNotificationChannel(EVENT_CHANNEL_ID)?.importance ==
+                    NotificationManager.IMPORTANCE_NONE
         )
             return false
         val notice = notices.change(previousStatus, task, android.os.SystemClock.elapsedRealtime())

@@ -15,10 +15,10 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class NetworkRecoveryTest {
     private val authenticated =
-        """{"type":"authenticated","protocolVersion":"codex-assistant.v3"}"""
+        """{"type":"authenticated","protocolVersion":"codex-assistant.v4"}"""
 
     private fun snapshot(cursor: Int = 42) =
-        """{"type":"snapshot","protocolVersion":"codex-assistant.v3","cursor":$cursor,"tasks":[]}"""
+        """{"type":"snapshot","protocolVersion":"codex-assistant.v4","cursor":$cursor,"tasks":[]}"""
 
     private class Socket(val req: Request) : WebSocket {
         val sent = mutableListOf<String>()
@@ -154,7 +154,7 @@ class NetworkRecoveryTest {
         assertEquals("task", sentMessage.threadId)
         assertEquals("one", sentMessage.text)
         sockets.message(
-            """{"type":"result","protocolVersion":"codex-assistant.v3","requestId":"$requestId","threadId":"task","status":"failed","error":"工作站未连接"}"""
+            """{"type":"result","protocolVersion":"codex-assistant.v4","requestId":"$requestId","threadId":"task","status":"failed","error":"工作站未连接"}"""
         )
         runCurrent()
         assertEquals("工作站未连接", states.last().results[requestId]?.error)
@@ -170,6 +170,56 @@ class NetworkRecoveryTest {
         sockets.open()
         runCurrent()
         assertTrue(sockets.connections.last().first.cancelled)
+    }
+
+    @Test
+    fun liveServerSnapshotRemovesDeletedRecordsWithoutBreakingTheConnection() = runTest {
+        val sockets = Sockets()
+        var latest = TaskState(networkAvailable = true)
+        val repo =
+            TaskRepository(
+                { "synthetic-test-token" },
+                { "http://127.0.0.1:1" },
+                {},
+                latest,
+                elapsed = { testScheduler.currentTime },
+                traceLogger = TraceLogger {},
+                sockets = sockets,
+            )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repo.stream().collect { latest = it }
+        }
+        fun task(id: String) =
+            TaskSnapshot(
+                id,
+                "删除验收",
+                status = "completed",
+                runtimeStatus = "idle",
+                freshness = "fresh",
+                source = "thread",
+                updatedAt = "2026-12-28T00:00:00Z",
+                changedAt = "2026-12-28T00:00:00Z",
+            )
+        fun snapshot(cursor: Long, tasks: List<TaskSnapshot>) =
+            wireJson.encodeToString(
+                SnapshotMessage.serializer(),
+                SnapshotMessage("snapshot", PROTOCOL_VERSION, cursor, tasks),
+            )
+
+        runCurrent()
+        sockets.open()
+        sockets.message(authenticated)
+        sockets.message(snapshot(1, listOf(task("deleted-thread"))))
+        runCurrent()
+        assertTrue(latest.connected)
+        assertEquals("deleted-thread", latest.tasks.single().id)
+
+        sockets.message(snapshot(2, emptyList()))
+        runCurrent()
+        assertTrue(latest.connected)
+        assertEquals(2L, latest.cursor)
+        assertTrue(latest.tasks.isEmpty())
+        repo.stop()
     }
 
     @Test
@@ -197,7 +247,7 @@ class NetworkRecoveryTest {
         runCurrent()
         sockets.open()
         sockets.message(
-            """{"type":"error","protocolVersion":"codex-assistant.v3","code":"auth_required","message":"denied"}"""
+            """{"type":"error","protocolVersion":"codex-assistant.v4","code":"auth_required","message":"denied"}"""
         )
         runCurrent()
         repeat(5) {
@@ -237,7 +287,7 @@ class NetworkRecoveryTest {
         sockets.message(snapshot())
         repeat(150) { i ->
             sockets.message(
-                """{"type":"result","protocolVersion":"codex-assistant.v3","requestId":"r-$i","threadId":"t-$i","status":"started"}"""
+                """{"type":"result","protocolVersion":"codex-assistant.v4","requestId":"r-$i","threadId":"t-$i","status":"started"}"""
             )
         }
         advanceTimeBy(200)

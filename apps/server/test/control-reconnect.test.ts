@@ -30,7 +30,7 @@ async function fixture() {
 
   async function connect(desktop = false) {
     const socket = new WebSocket(
-      `ws://127.0.0.1:${address.port}/codex-assistant/api/v3/stream`,
+      `ws://127.0.0.1:${address.port}/codex-assistant/api/v4/stream`,
     );
     peers.push(socket);
     const messages: Record<string, any>[] = [];

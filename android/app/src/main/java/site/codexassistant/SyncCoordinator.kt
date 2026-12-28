@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.*
 /** 应用级连接所有权：可见 Activity 和前台服务共享唯一 WebSocket。 */
 class SyncCoordinator(context: Context) {
     private val appContext = context.applicationContext
+    private val localRecordStore = LocalRecordStore(appContext)
+    private val credentials = CredentialStore(appContext)
+    private val serverRecordApi = ServerRecordApi(credentials)
+    private val mediaClient = MobileMediaClient(credentials)
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(TaskState())
@@ -28,7 +32,83 @@ class SyncCoordinator(context: Context) {
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var wakeReceiver: BroadcastReceiver? = null
 
+    init {
+        scope.launch {
+            try {
+                val active = localRecordStore.active()
+                val archived = localRecordStore.archived()
+                synchronized(this@SyncCoordinator) {
+                    mutableState.value =
+                        mutableState.value.copy(localRecords = active, localArchive = archived)
+                }
+            } catch (error: Exception) {
+                synchronized(this@SyncCoordinator) {
+                    mutableState.value =
+                        mutableState.value.copy(
+                            localRecordError = "手机本地记录读取失败：${error.message ?: "存储不可用"}"
+                        )
+                }
+            }
+        }
+    }
+
     fun state(): StateFlow<TaskState> = mutableState.asStateFlow()
+
+    internal fun localDelete(taskId: String): Boolean =
+        synchronized(this) {
+            val changed = localRecordStore.delete(taskId)
+            publishLocalRecords()
+            changed
+        }
+
+    internal fun localClear(): Int =
+        synchronized(this) {
+            val count = localRecordStore.clear()
+            publishLocalRecords()
+            count
+        }
+
+    internal fun localRestore(archiveId: Long): Boolean =
+        synchronized(this) {
+            val changed = localRecordStore.restore(archiveId) != null
+            publishLocalRecords()
+            changed
+        }
+
+    internal fun localClearArchive(): Int =
+        synchronized(this) {
+            val count = localRecordStore.clearArchive()
+            publishLocalRecords()
+            count
+        }
+
+    private fun publishLocalRecords() {
+        mutableState.value =
+            mutableState.value.copy(
+                localRecords = localRecordStore.active(),
+                localArchive = localRecordStore.archived(),
+                localRecordError = null,
+            )
+    }
+
+    internal suspend fun loadServerArchive(beforeId: String?): ServerArchivePage =
+        serverRecordApi.archive(beforeId)
+
+    internal suspend fun deleteServerRecord(taskId: String): Int =
+        serverRecordApi.deleteTask(taskId)
+
+    internal suspend fun clearServerRecords(): Int = serverRecordApi.clearTasks()
+
+    internal suspend fun restoreServerRecord(archiveId: Long): TaskSnapshot =
+        serverRecordApi.restore(archiveId)
+
+    internal suspend fun clearServerArchive() = serverRecordApi.clearArchive()
+
+    internal suspend fun downloadMedia(media: MediaAttachment): ByteArray =
+        mediaClient.download(media)
+
+    internal suspend fun saveMedia(media: MediaAttachment): java.io.File =
+        mediaClient.saveToCache(appContext, media)
 
     internal fun uploadTrace() {
         repository?.uploadTrace()
@@ -186,12 +266,29 @@ class SyncCoordinator(context: Context) {
         job = scope.launch {
             next.stream().collect { incoming ->
                 synchronized(this@SyncCoordinator) {
-                    if (repository === next)
+                    if (repository === next) {
+                        var localError: String? = null
+                        try {
+                            localRecordStore.remember(incoming.tasks)
+                        } catch (error: Exception) {
+                            localError = "手机本地记录写入失败：${error.message ?: "存储不可用"}"
+                        }
                         mutableState.value =
                             incoming.copy(
                                 backgroundSyncStatus = background,
                                 networkAvailable = network != null,
+                                localRecords =
+                                    runCatching { localRecordStore.active() }
+                                        .getOrElse {
+                                            localError = "手机本地记录读取失败：${it.message ?: "存储不可用"}"
+                                            emptyList()
+                                        },
+                                localArchive =
+                                    runCatching { localRecordStore.archived() }
+                                        .getOrDefault(emptyList()),
+                                localRecordError = localError,
                             )
+                    }
                 }
             }
         }

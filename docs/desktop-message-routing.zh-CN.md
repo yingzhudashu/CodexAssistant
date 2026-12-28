@@ -6,17 +6,19 @@
 
 Android → 已认证 WebSocket → 服务端唯一工作站控制器 → Monitor → Codex Desktop 本机 app-tools 管道 → 目标 threadId。Windows 本机发送从同一 Monitor 入口进入。独立 app-server 仅用于读取、状态采集及它自己收到的交互请求，不再创建、恢复或 steer 消息回合。运行中如何排队/steer 由 Desktop 处理，不创建持久化业务队列或审批；服务端仅在工作站短暂重连期间暂存尚未派送的请求，规则见下文。
 
-本机证据为 Codex Desktop 26.908.4834.0 随附 codex-app-tools/server.mjs 及实测 tools/list。它是随 Desktop 分发的本机接口，非公开稳定 API；上线验收必须验证实际 Desktop 版本。本轮未向真实会话发送测试消息；只读连接验证与合成回归不能代替实际消息接收验收。
+本机证据为 2026-12-27 对当前 Codex Desktop 的只读命名管道和 `tools/list` 检查：现行发送工具暴露在 `codex-app-tools-<UUID>` 管道中，namespace 为 `codex_app`，工具名为 `send_message_to_thread`，必需参数为 `threadId` 和 `prompt`。该本机接口非公开稳定 API；上线验收必须验证实际 Desktop 版本。
+
+2026-12-28 用户指定唯一测试会话“测试会话”并明确允许测试发送。该会话通过精确标题只读匹配且唯一后，先由本机 Codex app 工具完成一次验收；随后本项目 `CodexDesktopHost` 也通过当前 app-tools 管道对该会话执行一次验收，目标回合完成并回复“已收到”。两次测试均未自动重发。项目宿主的新增 `callerSource=codex` 和 `hostId=local` 已由第二次实测覆盖。该项验证本机 Desktop Host 写入及接收，不证明手机→服务器→Windows Desktop 转发链路，也未操作物理手机。
 
 ## 本机协议
 
-枚举当前 Windows 用户可访问的 codex-browser-use-* 命名管道，以 tools/list 检查 namespace=codex_app、name=send_message_to_thread。不依赖枚举顺序：只有一个匹配者才能发送；多个匹配者明确报错，避免发给错误实例。无匹配者显示“工作站 Codex Desktop 未连接，请打开并保持 Codex Desktop 运行后重试”。不增加管道配置项。
+枚举当前 Windows 用户可访问的 `codex-app-tools-<UUID>` 命名管道，以 `tools/list` 检查 namespace=`codex_app`、name=`send_message_to_thread`。旧 `codex-browser-use-*` 是不同用途的管道，不作为发送宿主。匹配不依赖枚举顺序：只有一个匹配者才能发送；多个匹配者明确报错，避免发给错误实例。无匹配者显示“工作站 Codex Desktop 未连接，请打开并保持 Codex Desktop 运行后重试”。不增加管道配置项。
 
 帧为 4 字节小端长度加 UTF-8 JSON-RPC 2.0；单帧最多 8 MiB。连接和只读发现请求各最多 2 秒；消息调用最多 10 秒。并发请求共享连接 Promise，以数值 RPC id 关联回复，处理分片、连续帧、无效 JSON、超长响应、断开与关闭。发现完成后关闭非选中连接；停止 Monitor 关闭全部连接。
 
-tools/call 参数为 namespace、tool、arguments、callId、threadId、turnId。arguments 仅传目标 threadId 和 prompt；正文去首尾空白且最多 20000 UTF-16 代码单元。上下文 threadId 使用目标会话，callId 为随机标识；turnId 只作调用上下文标识，不能当作实际回合 ID。此字段与官方插件在缺少执行回合元数据时使用合成标识的行为一致。响应必须为 success=true 且具有合法 contentItems 才能确认接受；success=false 显示固定拒绝文案，不透传原始内容。
+本地宿主调用包含 `namespace=codex_app`、`tool=send_message_to_thread`、受限 `arguments`、`callerSource=codex`、`hostId=local`、随机 callId/mcp-turnId 与目标 threadId。缺少 `callerSource` 的只读诊断返回 `-32602`；加入该字段后，真实唯一目标会话的单次项目发送已成功并收到完成确认。消息正文去首尾空白且最多 20000 UTF-16 代码单元。响应必须满足实际工具结果合同才可确认接受；错误正文不透传。
 
-超时、断线或坏响应可能发生在消息已经写入之后，显示“结果尚未确认，请读取回合摘要核实。消息不会自动重发。”。立即丢弃旧连接，绝不重放该次写入；下一次用户主动发送重新发现。任何错误都不泄漏管道、内部路径、原始错误或正文。
+超时、断线或坏响应可能发生在消息已经写入之后，显示“结果尚未确认，请读取回合摘要核实。消息不会自动重发。”。立即丢弃旧连接，绝不重放该次写入；下一次用户主动发送重新发现。任何错误都不泄漏管道、内部路径、原始错误或正文。项目宿主单测和指定测试会话的本机写入均已通过；剩余链路门仅是手机→服务器→Windows Desktop，不能由本机直连测试替代。
 
 ## 控制通道就绪与状态
 
@@ -28,7 +30,7 @@ Desktop 完成 `auth`、`subscribe` 后发送 `role=desktop`。服务端只有�
 
 ## 回执与界面
 
-当前协议为 codex-assistant.v3 / SQLite schema 6。result 字段固定 type、protocolVersion、requestId、threadId、status，可选 error；status 只有 started（Desktop 已接受）与 failed（未获得成功确认）。消息回执不含回复流、回合完成状态或正文。任务本身的 completed 和 latestTurn 不变，三端须同步升级，不提供兼容映射。
+当前协议为 codex-assistant.v4 / SQLite schema 7。result 字段固定 type、protocolVersion、requestId、threadId、status，可选 error；status 只有 started（Desktop 已接受）与 failed（未获得成功确认）。消息回执不含回复流、回合完成状态或正文。任务本身的 completed 和 latestTurn 不变，三端须同步升级，不提供兼容映射。
 
 started 是本次发送请求的终态，不能说明任务已开始或已完成。服务端收到回执立即释放路由；Android 清除本次 sending、清空本次未更改的草稿、恢复发送按钮，显示“Codex Desktop 已接受消息，可继续发送；进展请查看回合摘要”。Windows 相同。提交期间禁止重复点击；失败保留草稿；用户在提交期间编辑的新草稿不能被旧回执清除。页面退出和断线均不自动重发写入。
 

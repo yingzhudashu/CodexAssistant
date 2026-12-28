@@ -37,7 +37,7 @@ foreach ($platform in 'windows', 'android') {
     if ($platform -eq 'windows') { $entry.signatureStatus = $build.signatureStatus } else { $entry.versionCode = $build.versionCode }
     $downloads[$platform] = $entry
 }
-$manifest = [ordered]@{ product = 'CodexAssistant'; protocolVersion = 'codex-assistant.v3'; version = $windows.version; releasedAt = (Get-Date).ToUniversalTime().ToString('o'); downloads = $downloads }
+$manifest = [ordered]@{ product = 'CodexAssistant'; protocolVersion = 'codex-assistant.v4'; version = $windows.version; releasedAt = (Get-Date).ToUniversalTime().ToString('o'); downloads = $downloads }
 $manifestPath = Join-Path $root 'artifacts/manifest.json'
 # 明确使用无 BOM UTF-8；联合清单是客户端更新的唯一提交点。
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 8) + "`n", [Text.UTF8Encoding]::new($false))

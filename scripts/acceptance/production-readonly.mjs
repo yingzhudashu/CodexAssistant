@@ -11,7 +11,7 @@ const environment = readFileSync('/etc/codex-assistant/codex-assistant.env', 'ut
 const token = environment.match(/^CODEX_ASSISTANT_ACCESS_TOKEN=(.+)$/m)?.[1].trim();
 assert(token && token.length >= 16, 'Production credential is missing');
 const base = `${origin}/codex-assistant`;
-const protocolVersion = 'codex-assistant.v3';
+const protocolVersion = 'codex-assistant.v4';
 const headers = { authorization: `Bearer ${token}` };
 const get = (path, extra = {}) => fetch(`${base}${path}`, { signal: AbortSignal.timeout(15_000), ...extra });
 const before = await (await get('/health')).json();
@@ -19,11 +19,11 @@ assert.equal(before.status, 'ok');
 assert.equal(before.protocolVersion, protocolVersion);
 assert.equal(before.traceFailedExports, 0);
 assert(before.cpuUsageMicros);
-assert.equal((await get('/api/v3/tasks')).status, 401);
+assert.equal((await get('/api/v4/tasks')).status, 401);
 
 const traceId = randomBytes(16).toString('hex');
 const parentSpanId = randomBytes(8).toString('hex');
-const response = await get('/api/v3/tasks', { headers: { ...headers, traceparent: `00-${traceId}-${parentSpanId}-01` } });
+const response = await get('/api/v4/tasks', { headers: { ...headers, traceparent: `00-${traceId}-${parentSpanId}-01` } });
 assert.equal(response.status, 200);
 const tasks = await response.json();
 assert.equal(tasks.protocolVersion, protocolVersion);
@@ -31,7 +31,7 @@ assert.equal(tasks.tasks.length, before.metrics.taskCount);
 assert(tasks.cursor >= before.metrics.cursor);
 
 const snapshot = await new Promise((resolve, reject) => {
-    const socket = new WebSocket(`${base.replace('https:', 'wss:')}/api/v3/stream`);
+    const socket = new WebSocket(`${base.replace('https:', 'wss:')}/api/v4/stream`);
     const timeout = setTimeout(() => { socket.close(); reject(new Error('PRODUCTION_SNAPSHOT_TIMEOUT')); }, 15_000);
     let received;
     socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'auth', protocolVersion, token })));
@@ -49,11 +49,11 @@ const snapshot = await new Promise((resolve, reject) => {
 });
 assert.equal(snapshot.tasks.length, tasks.tasks.length);
 assert(snapshot.cursor >= tasks.cursor);
-const traceResponse = await get(`/api/v3/traces/${traceId}?limit=1000`, { headers });
+const traceResponse = await get(`/api/v4/traces/${traceId}?limit=1000`, { headers });
 assert.equal(traceResponse.status, 200);
 const trace = await traceResponse.json();
 assert(trace.spans.some(span => span.parentSpanId === parentSpanId && span.name === 'http.get'));
-assert.equal((await get(`/api/v3/traces/${traceId}?limit=0`, { headers })).status, 422);
+assert.equal((await get(`/api/v4/traces/${traceId}?limit=0`, { headers })).status, 422);
 const after = await (await get('/health')).json();
 assert.equal(after.metrics.eventCount, before.metrics.eventCount, 'Business event count changed during read-only acceptance');
 assert.equal(after.traceFailedExports, 0);

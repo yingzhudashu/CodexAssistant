@@ -9,9 +9,19 @@ import type {
   TraceSpan,
 } from "@codex-assistant/protocol";
 
-const SCHEMA_VERSION = 6;
-const TABLES = ["devices", "task_events", "tasks", "trace_spans"];
+const SCHEMA_VERSION = 7;
+const TABLES = [
+  "devices",
+  "record_archive",
+  "record_archive_events",
+  "record_suppressions",
+  "task_events",
+  "tasks",
+  "trace_spans",
+];
+const SCHEMA_6_TABLES = ["devices", "task_events", "tasks", "trace_spans"];
 const MAX_TRACE_SPANS = 100_000;
+const RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type EventRow = {
   sequence: number;
@@ -24,7 +34,23 @@ type EventRow = {
   snapshot: string;
 };
 
-type TaskRow = { snapshot: string };
+type TaskRow = {
+  device_id: string;
+  task_id: string;
+  snapshot: string;
+  changed_at: string;
+  updated_at: string;
+  server_sequence: number;
+};
+type ArchiveRow = {
+  id: number;
+  device_id: string;
+  task_id: string;
+  snapshot: string;
+  archived_at: string;
+  expires_at: string;
+  reason: "deleted" | "retention";
+};
 
 /** 快照只包含 JSON 值；递归冻结，防止某个调用方修改共享缓存中的计划或 Goal。 */
 function freezeJson(value: unknown): void {
@@ -35,7 +61,8 @@ function freezeJson(value: unknown): void {
 
 export type InsertResult = {
   duplicate: boolean;
-  event: ServerEvent;
+  sequence: number;
+  event?: ServerEvent;
 };
 
 /** 单一本地SQLite文件拥有持久状态；schema不匹配直接拒绝启动。 */
@@ -71,6 +98,7 @@ export class TaskDatabase {
     try {
       this.#verifyOrInitialize();
       this.#pruneTraceSpans();
+      this.expireRecords();
     } catch (error) {
       this.#database.close();
       throw error;
@@ -95,7 +123,8 @@ export class TaskDatabase {
         CREATE TABLE devices (
           device_id TEXT PRIMARY KEY,
           first_seen_at TEXT NOT NULL,
-          last_seen_at TEXT NOT NULL
+          last_seen_at TEXT NOT NULL,
+          last_local_sequence INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE tasks (
           device_id TEXT NOT NULL,
@@ -104,6 +133,7 @@ export class TaskDatabase {
           changed_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           server_sequence INTEGER NOT NULL,
+          retained_at TEXT NOT NULL,
           PRIMARY KEY (device_id, task_id),
           FOREIGN KEY (device_id) REFERENCES devices(device_id) ON DELETE RESTRICT
         );
@@ -129,15 +159,111 @@ export class TaskDatabase {
           ended_at TEXT NOT NULL,
           attributes TEXT
         );
+        CREATE TABLE record_archive (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          device_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          snapshot TEXT NOT NULL,
+          changed_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          server_sequence INTEGER NOT NULL,
+          archived_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          reason TEXT NOT NULL CHECK (reason IN ('deleted', 'retention'))
+        );
+        CREATE TABLE record_archive_events (
+          archive_id INTEGER NOT NULL,
+          sequence INTEGER NOT NULL,
+          device_id TEXT NOT NULL,
+          local_sequence INTEGER NOT NULL,
+          task_id TEXT NOT NULL,
+          occurred_at TEXT NOT NULL,
+          trace_id TEXT NOT NULL,
+          span_id TEXT NOT NULL,
+          parent_span_id TEXT,
+          snapshot TEXT NOT NULL,
+          PRIMARY KEY (archive_id, sequence),
+          FOREIGN KEY (archive_id) REFERENCES record_archive(id) ON DELETE CASCADE
+        );
+        CREATE TABLE record_suppressions (
+          device_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          suppressed_at TEXT NOT NULL,
+          PRIMARY KEY (device_id, task_id)
+        );
         CREATE INDEX task_events_sequence_idx ON task_events(sequence);
+        CREATE INDEX task_events_task_idx ON task_events(device_id, task_id, sequence);
         CREATE INDEX tasks_updated_idx ON tasks(updated_at DESC);
+        CREATE INDEX tasks_retained_idx ON tasks(retained_at, device_id, task_id);
         CREATE INDEX trace_spans_trace_idx ON trace_spans(trace_id, started_at);
+        CREATE INDEX record_archive_expiry_idx ON record_archive(expires_at);
+        CREATE INDEX record_archive_task_idx ON record_archive(device_id, task_id, id DESC);
         PRAGMA user_version = ${SCHEMA_VERSION};
       `);
       return;
     }
+    if (version === 6 && tables.join(",") === SCHEMA_6_TABLES.join(",")) {
+      this.#migrateSchema6();
+      return;
+    }
     if (version !== SCHEMA_VERSION || tables.join(",") !== TABLES.join(","))
       throw new Error("SCHEMA_MISMATCH");
+  }
+
+  /** 唯一前向数据整理：为30天保留/恢复增加归档表，并保留原有任务快照与事件。 */
+  #migrateSchema6(): void {
+    this.#database.exec("BEGIN IMMEDIATE");
+    try {
+      this.#database.exec(`
+        ALTER TABLE devices ADD COLUMN last_local_sequence INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE tasks ADD COLUMN retained_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z';
+        UPDATE devices SET last_local_sequence = COALESCE((
+          SELECT MAX(local_sequence) FROM task_events WHERE task_events.device_id = devices.device_id
+        ), 0);
+        UPDATE tasks SET retained_at = updated_at;
+        CREATE TABLE record_archive (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          device_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          snapshot TEXT NOT NULL,
+          changed_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          server_sequence INTEGER NOT NULL,
+          archived_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          reason TEXT NOT NULL CHECK (reason IN ('deleted', 'retention'))
+        );
+        CREATE TABLE record_archive_events (
+          archive_id INTEGER NOT NULL,
+          sequence INTEGER NOT NULL,
+          device_id TEXT NOT NULL,
+          local_sequence INTEGER NOT NULL,
+          task_id TEXT NOT NULL,
+          occurred_at TEXT NOT NULL,
+          trace_id TEXT NOT NULL,
+          span_id TEXT NOT NULL,
+          parent_span_id TEXT,
+          snapshot TEXT NOT NULL,
+          PRIMARY KEY (archive_id, sequence),
+          FOREIGN KEY (archive_id) REFERENCES record_archive(id) ON DELETE CASCADE
+        );
+        CREATE TABLE record_suppressions (
+          device_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          suppressed_at TEXT NOT NULL,
+          PRIMARY KEY (device_id, task_id)
+        );
+        CREATE INDEX record_archive_expiry_idx ON record_archive(expires_at);
+        CREATE INDEX record_archive_task_idx ON record_archive(device_id, task_id, id DESC);
+        CREATE INDEX task_events_task_idx ON task_events(device_id, task_id, sequence);
+        CREATE INDEX tasks_retained_idx ON tasks(retained_at, device_id, task_id);
+        PRAGMA user_version = ${SCHEMA_VERSION};
+      `);
+      this.#database.exec("COMMIT");
+    } catch (error) {
+      this.#database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   insert(input: IngestEvent): InsertResult {
@@ -152,14 +278,38 @@ export class TaskDatabase {
         this.#database.exec("COMMIT");
         return {
           duplicate: true,
+          sequence: Number(existing.sequence),
           event: this.#eventFromRow(existing),
         };
       }
       const now = new Date().toISOString();
+      const device = this.#statement(
+        "SELECT last_local_sequence FROM devices WHERE device_id = ?",
+      ).get(input.deviceId) as { last_local_sequence: number } | undefined;
+      if (device && input.localSequence <= Number(device.last_local_sequence)) {
+        this.#statement(
+          "UPDATE devices SET last_seen_at = ? WHERE device_id = ?",
+        ).run(now, input.deviceId);
+        const cursor = this.#statement(
+          "SELECT COALESCE(MAX(sequence), 0) AS sequence FROM task_events",
+        ).get() as { sequence: number };
+        this.#database.exec("COMMIT");
+        return { duplicate: true, sequence: Number(cursor.sequence) };
+      }
       const snapshot = JSON.stringify(input.task);
       this.#statement(
-        "INSERT INTO devices(device_id, first_seen_at, last_seen_at) VALUES (?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET last_seen_at = excluded.last_seen_at",
-      ).run(input.deviceId, now, now);
+        "INSERT INTO devices(device_id, first_seen_at, last_seen_at, last_local_sequence) VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET last_seen_at = excluded.last_seen_at, last_local_sequence = MAX(devices.last_local_sequence, excluded.last_local_sequence)",
+      ).run(input.deviceId, now, now, input.localSequence);
+      const suppressed = this.#statement(
+        "SELECT 1 AS found FROM record_suppressions WHERE device_id = ? AND task_id = ?",
+      ).get(input.deviceId, input.task.id);
+      if (suppressed) {
+        const cursor = this.#statement(
+          "SELECT COALESCE(MAX(sequence), 0) AS sequence FROM task_events",
+        ).get() as { sequence: number };
+        this.#database.exec("COMMIT");
+        return { duplicate: true, sequence: Number(cursor.sequence) };
+      }
       const insert = this.#statement(
         "INSERT INTO task_events(device_id, local_sequence, task_id, occurred_at, trace_id, span_id, parent_span_id, snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       ).run(
@@ -174,10 +324,10 @@ export class TaskDatabase {
       );
       const sequence = Number(insert.lastInsertRowid);
       this.#statement(
-        `INSERT INTO tasks(device_id, task_id, snapshot, changed_at, updated_at, server_sequence)
-          VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO tasks(device_id, task_id, snapshot, changed_at, updated_at, server_sequence, retained_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(device_id, task_id) DO UPDATE SET
-            snapshot = excluded.snapshot, changed_at = excluded.changed_at, updated_at = excluded.updated_at, server_sequence = excluded.server_sequence`,
+            snapshot = excluded.snapshot, changed_at = excluded.changed_at, updated_at = excluded.updated_at, server_sequence = excluded.server_sequence, retained_at = excluded.retained_at`,
       ).run(
         input.deviceId,
         input.task.id,
@@ -185,6 +335,7 @@ export class TaskDatabase {
         input.task.changedAt,
         input.task.updatedAt,
         sequence,
+        now,
       );
       const event = {
         sequence,
@@ -200,12 +351,218 @@ export class TaskDatabase {
       this.#businessMetrics = undefined;
       return {
         duplicate: false,
+        sequence,
         event,
       };
     } catch (error) {
       this.#database.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  #archiveTask(
+    row: TaskRow,
+    reason: "deleted" | "retention",
+    now: string,
+  ): void {
+    const expiresAt = new Date(
+      Date.parse(now) + RECORD_RETENTION_MS,
+    ).toISOString();
+    const result = this.#statement(
+      `INSERT INTO record_archive(device_id, task_id, snapshot, changed_at, updated_at, server_sequence, archived_at, expires_at, reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      row.device_id,
+      row.task_id,
+      row.snapshot,
+      row.changed_at,
+      row.updated_at,
+      row.server_sequence,
+      now,
+      expiresAt,
+      reason,
+    );
+    const archiveId = Number(result.lastInsertRowid);
+    this.#statement(
+      `INSERT INTO record_archive_events(archive_id, sequence, device_id, local_sequence, task_id, occurred_at, trace_id, span_id, parent_span_id, snapshot)
+       SELECT ?, sequence, device_id, local_sequence, task_id, occurred_at, trace_id, span_id, parent_span_id, snapshot
+       FROM task_events WHERE device_id = ? AND task_id = ?`,
+    ).run(archiveId, row.device_id, row.task_id);
+    this.#statement(
+      "DELETE FROM task_events WHERE device_id = ? AND task_id = ?",
+    ).run(row.device_id, row.task_id);
+    this.#statement(
+      "DELETE FROM tasks WHERE device_id = ? AND task_id = ?",
+    ).run(row.device_id, row.task_id);
+    if (reason === "deleted")
+      this.#statement(
+        `INSERT INTO record_suppressions(device_id, task_id, suppressed_at) VALUES (?, ?, ?)
+         ON CONFLICT(device_id, task_id) DO UPDATE SET suppressed_at = excluded.suppressed_at`,
+      ).run(row.device_id, row.task_id, now);
+  }
+
+  /** 将超过30天未在服务器更新的任务移入限期恢复区，并清除到期归档。 */
+  expireRecords(now = new Date()): number {
+    const nowIso = now.toISOString();
+    const cutoff = new Date(now.getTime() - RECORD_RETENTION_MS).toISOString();
+    let archived = 0;
+    let firstBatch = true;
+    while (true) {
+      this.#database.exec("BEGIN IMMEDIATE");
+      let batchSize = 0;
+      try {
+        if (firstBatch)
+          this.#statement(
+            "DELETE FROM record_archive WHERE expires_at <= ?",
+          ).run(nowIso);
+        const expired = this.#statement(
+          `SELECT device_id, task_id, snapshot, changed_at, updated_at, server_sequence
+           FROM tasks WHERE retained_at < ? ORDER BY retained_at ASC LIMIT 500`,
+        ).all(cutoff) as TaskRow[];
+        batchSize = expired.length;
+        for (const row of expired) {
+          this.#archiveTask(row, "retention", nowIso);
+          archived++;
+        }
+        this.#database.exec("COMMIT");
+      } catch (error) {
+        this.#database.exec("ROLLBACK");
+        throw error;
+      }
+      firstBatch = false;
+      if (batchSize < 500) break;
+    }
+    if (archived) {
+      this.#cachedTasks = undefined;
+      this.#businessMetrics = undefined;
+    }
+    return archived;
+  }
+
+  /** 删除指定任务或清空服务器活动记录；只删除服务端副本，不删除工作站原会话。 */
+  deleteRecords(taskId?: string, now = new Date()): number {
+    const query = this.#statement(
+      `SELECT device_id, task_id, snapshot, changed_at, updated_at, server_sequence
+       FROM tasks ${taskId === undefined ? "" : "WHERE task_id = ?"}
+       ORDER BY device_id, task_id LIMIT 500`,
+    );
+    const parameters = taskId === undefined ? [] : [taskId];
+    this.#database.exec("BEGIN IMMEDIATE");
+    let deleted = 0;
+    try {
+      while (true) {
+        const rows = query.all(...parameters) as TaskRow[];
+        if (!rows.length) break;
+        for (const row of rows) {
+          this.#archiveTask(row, "deleted", now.toISOString());
+          deleted++;
+        }
+      }
+      this.#database.exec("COMMIT");
+    } catch (error) {
+      this.#database.exec("ROLLBACK");
+      throw error;
+    }
+    if (deleted) {
+      this.#cachedTasks = undefined;
+      this.#businessMetrics = undefined;
+    }
+    return deleted;
+  }
+
+  archivedRecords(
+    limit = 100,
+    beforeId?: number,
+    now = new Date(),
+  ): Array<{
+    id: number;
+    deviceId: string;
+    taskId: string;
+    task: TaskSnapshot;
+    archivedAt: string;
+    expiresAt: string;
+    reason: "deleted" | "retention";
+  }> {
+    const rows = this.#statement(
+      `SELECT id, device_id, task_id, snapshot, archived_at, expires_at, reason
+       FROM record_archive WHERE expires_at > ? AND (? IS NULL OR id < ?)
+       ORDER BY id DESC LIMIT ?`,
+    ).all(
+      now.toISOString(),
+      beforeId ?? null,
+      beforeId ?? null,
+      Math.max(1, Math.min(501, Math.trunc(limit))),
+    ) as ArchiveRow[];
+    return rows.map((row) => ({
+      id: Number(row.id),
+      deviceId: row.device_id,
+      taskId: row.task_id,
+      task: JSON.parse(row.snapshot) as TaskSnapshot,
+      archivedAt: row.archived_at,
+      expiresAt: row.expires_at,
+      reason: row.reason,
+    }));
+  }
+
+  restoreArchivedRecord(
+    id: number,
+    now = new Date(),
+  ): TaskSnapshot | undefined {
+    this.#database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.#statement(
+        `SELECT id, device_id, task_id, snapshot, changed_at, updated_at, server_sequence, archived_at, expires_at, reason
+         FROM record_archive WHERE id = ? AND expires_at > ?`,
+      ).get(id, now.toISOString()) as
+        | (ArchiveRow & {
+            changed_at: string;
+            updated_at: string;
+            server_sequence: number;
+          })
+        | undefined;
+      if (!row) {
+        this.#database.exec("COMMIT");
+        return undefined;
+      }
+      this.#statement(
+        `INSERT INTO tasks(device_id, task_id, snapshot, changed_at, updated_at, server_sequence, retained_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(device_id, task_id) DO UPDATE SET snapshot = excluded.snapshot,
+         changed_at = excluded.changed_at, updated_at = excluded.updated_at,
+         server_sequence = excluded.server_sequence, retained_at = excluded.retained_at`,
+      ).run(
+        row.device_id,
+        row.task_id,
+        row.snapshot,
+        row.changed_at,
+        row.updated_at,
+        row.server_sequence,
+        now.toISOString(),
+      );
+      this.#statement(
+        `INSERT OR IGNORE INTO task_events(sequence, device_id, local_sequence, task_id, occurred_at, trace_id, span_id, parent_span_id, snapshot)
+         SELECT sequence, device_id, local_sequence, task_id, occurred_at, trace_id, span_id, parent_span_id, snapshot
+         FROM record_archive_events WHERE archive_id = ?`,
+      ).run(id);
+      this.#statement(
+        "DELETE FROM record_suppressions WHERE device_id = ? AND task_id = ?",
+      ).run(row.device_id, row.task_id);
+      this.#statement(
+        "DELETE FROM record_archive WHERE device_id = ? AND task_id = ?",
+      ).run(row.device_id, row.task_id);
+      this.#database.exec("COMMIT");
+      this.#cachedTasks = undefined;
+      this.#businessMetrics = undefined;
+      return JSON.parse(row.snapshot) as TaskSnapshot;
+    } catch (error) {
+      this.#database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  permanentlyClearArchive(): number {
+    const result = this.#statement("DELETE FROM record_archive").run();
+    return Number(result.changes);
   }
 
   eventsAfter(sequence: number, limit = 500): ServerEvent[] {
@@ -311,6 +668,8 @@ export class TaskDatabase {
     eventCount: number;
     taskCount: number;
     traceSpanCount: number;
+    archivedRecordCount: number;
+    suppressedTaskCount: number;
     tracePrunedSpans: number;
     cursor: number;
   } {
@@ -344,10 +703,17 @@ export class TaskDatabase {
     ).get() as {
       count: number;
     };
+    const records = this.#statement(
+      `SELECT
+        (SELECT COUNT(*) FROM record_archive WHERE expires_at > ?) AS archived,
+        (SELECT COUNT(*) FROM record_suppressions) AS suppressed`,
+    ).get(new Date().toISOString()) as { archived: number; suppressed: number };
     return {
       eventCount: this.#businessMetrics.eventCount,
       taskCount: this.#businessMetrics.taskCount,
       traceSpanCount: Number(trace.count),
+      archivedRecordCount: Number(records.archived),
+      suppressedTaskCount: Number(records.suppressed),
       tracePrunedSpans: this.#tracePrunedSpans,
       cursor: this.#businessMetrics.cursor,
     };
@@ -358,7 +724,7 @@ export class TaskDatabase {
     const tasks = (
       this.#statement(
         "SELECT snapshot FROM tasks ORDER BY updated_at DESC, server_sequence DESC",
-      ).all() as TaskRow[]
+      ).all() as Array<{ snapshot: string }>
     ).map((row) => JSON.parse(row.snapshot) as TaskSnapshot);
     freezeJson(tasks);
     this.#cachedTasks = tasks;

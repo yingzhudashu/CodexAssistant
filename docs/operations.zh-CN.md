@@ -35,15 +35,15 @@ health 只证明服务响应；上线还须验证桌面上传、手机 snapshot 
 |消息超时|先读回合摘要核实。宿主 10 秒、服务路由 30 秒；未知结果不自动重发|
 |历史任务看似运行|检查 freshness、官方运行态及 ACTIVE_EVIDENCE_EXPIRED；notLoaded 不是 idle，文件证据也不是进程存活证明|
 |OUTBOX_INVALID|退出工作站并保留现场，从同一设备的有效当前格式备份恢复；禁止删队列后沿用旧 deviceId 从序号 1 上传|
-|SCHEMA_MISMATCH|保留当前服务和原库，停止此次升级并核对匹配版本；禁止空库替换、migration 或兼容读取|
+|SCHEMA_MISMATCH|保留当前服务和原库，停止此次升级并核对匹配版本；禁止空库替换或兼容读取。仅对已备份的schema6按发布步骤执行一次v6→v7归档整理|
 |频繁 WS 重连|检查证书、反代 upgrade/超时、慢消费者背压与设备网络；完整快照负责恢复当前状态|
 |Trace 查不到|核对 ID、客户端待发队列、导出失败与保留窗口；等待最终上传后再查，不以诊断缺段认定业务失败|
 
 ## 备份与容量
 
-schema 6 的表为 devices、task_events、tasks、trace_spans。备份时停止服务，作为一个状态集合保存 SQLite、WAL、SHM，再启动；不要复制活动库的部分文件来声称一致备份。恢复前保持版本匹配并备份当前现场。不向旧 schema 写入，也不导入旧协议事件。
+schema 7 的表为 devices、task_events、tasks、trace_spans、record_archive、record_archive_events、record_suppressions。升级schema6前，先停服务并把 SQLite、WAL、SHM作为一个状态集合备份；恢复前保持版本匹配并再次备份现场。首次schema6→7启动会将任务快照及其事件历史原样移入恢复归档，不丢弃历史；活动记录按服务端接收/更新时间保留30天，归档和用户删除记录自归档起30天可恢复，过期后清除归档内容。普通删除只影响服务器副本；suppression只保留最小设备/任务标识，避免工作站持续采集时删除记录自动重现，用户恢复后移除。
 
-Trace 有保留上限；业务事件和任务目前不自动清理，磁盘使用随运行增长。定期观察计数、文件大小和备份空间。SQLite 清理后已分配页可复用，不会自动缩小文件。需要清空业务状态时按明确的数据重置操作处理，不能作为普通性能优化。
+Trace 仍按既有数量上限保留；任务归档每分钟清理，启动时也清理。Bearer API 路由和分页参数见[协议](protocol.zh-CN.md#服务端记录生命周期)。永久清空回收站不可恢复；客户端本地清理/恢复与这些服务端API隔离，尚未实现。SQLite 清理后已分配页可复用，不会自动缩小文件。
 
 Windows userData 中 connection.json 保存加密凭据，state/outbox.json 保存序号/待发事件。两者关联设备身份，应一起备份。诊断 JSONL 可轮转丢弃，业务 outbox 不可随意删除。旧格式直接拒绝；文档不提供迁移脚本。Android 凭据无法解密时清除不可恢复 Token/cursor 并重新配置。
 

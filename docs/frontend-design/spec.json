@@ -114,7 +114,7 @@
         {
           "label": "新的Token",
           "value": "••••••••••••••••",
-          "rule": "替换必填；绝不把旧密文占位当真实Token 保存要求完整新值；空值不会表示保留原Token。",
+          "rule": "替换必填；绝不把旧密文占位当作真实Token保存；空值不会表示保留原Token。",
           "kind": "password"
         }
       ],
@@ -478,7 +478,7 @@
       "fields": [
         {
           "label": "消息回执",
-          "value": "已接受 · 等待工作站结果",
+          "value": "Codex Desktop 已接受消息",
           "rule": "仅started可置已接受",
           "kind": "record"
         },
@@ -550,7 +550,7 @@
         },
         {
           "label": "菜单项",
-          "value": "打开应用 / 连接状态 / 退出",
+          "value": "打开 CodexAssistant / 退出",
           "rule": "右键菜单为打开CodexAssistant、退出",
           "kind": "record"
         }
@@ -975,7 +975,7 @@
   "desktop_hidden_nav": [],
   "revision": "本文与当前实现对应。CA 编号用于功能定位，同一任务详情内的分区与回执不一定是独立页面。SVG 是合成数据结构示意，不是截图或像素级复刻合同。",
   "protocolContract": {
-    "version": "codex-assistant.v3",
+    "version": "codex-assistant.v4",
     "taskStatuses": [
       "running",
       "needs_action",

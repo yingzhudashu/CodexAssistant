@@ -8,6 +8,12 @@ const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+export function isDesktopToolsPipeName(name: string): boolean {
+  return /^codex-app-tools-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+    name,
+  );
+}
+
 function frame(value: unknown): Buffer {
   const payload = Buffer.from(JSON.stringify(value), "utf8");
   if (payload.length > MAX_FRAME_BYTES)
@@ -25,7 +31,7 @@ async function candidatePipes(): Promise<string[]> {
       [
         "-NoProfile",
         "-Command",
-        "Get-ChildItem -Name '\\\\.\\pipe\\' | Where-Object { $_ -like 'codex-browser-use-*' }",
+        "Get-ChildItem -Name '\\\\.\\pipe\\' | Where-Object { $_ -like 'codex-app-tools-*' }",
       ],
       { timeout: 2_000, windowsHide: true, maxBuffer: 64 * 1024 },
     );
@@ -34,7 +40,7 @@ async function candidatePipes(): Promise<string[]> {
         stdout
           .split(/\r?\n/)
           .map((name) => name.trim())
-          .filter((name) => /^codex-browser-use-[a-f0-9-]+$/.test(name)),
+          .filter(isDesktopToolsPipeName),
       ),
     ].map((name) => `\\\\.\\pipe\\${name}`);
   } catch {
@@ -153,8 +159,20 @@ export class NativeHostPipe {
       if (!pending) continue;
       this.#pending.delete(message.id as number);
       clearTimeout(pending.timer);
-      if ("error" in message) pending.reject(new Error("CODEX_HOST_RPC_ERROR"));
-      else pending.resolve(message.result);
+      if ("error" in message) {
+        // 原始错误正文可能带工作区路径或会话数据；只保留 JSON-RPC 数字码，
+        // 供诊断区分参数错误与宿主拒绝，同时不把敏感错误文本带出本机。
+        const errorCode = record(message.error)
+          ? message.error.code
+          : undefined;
+        pending.reject(
+          new Error(
+            typeof errorCode === "number" && Number.isSafeInteger(errorCode)
+              ? `CODEX_HOST_RPC_ERROR_${errorCode}`
+              : "CODEX_HOST_RPC_ERROR",
+          ),
+        );
+      } else pending.resolve(message.result);
     }
   }
 
@@ -192,7 +210,12 @@ export class CodexDesktopHost {
     const pipe = await this.#getPipe();
     try {
       const result = await pipe.request("tools/call", {
-        arguments: { threadId, prompt: text },
+        // 工具 schema 将 hostId 作为可选参数；本机线程明确传入 list_threads
+        // 返回的 local host，避免目标会话来源依赖默认推断。
+        arguments: { hostId: "local", threadId, prompt: text },
+        // 当前 app-tools 宿主按调用来源校验请求；缺少 callerSource 会在 JSON-RPC
+        // 层拒绝调用，导致看似已发现工具却始终无法发起消息。
+        callerSource: "codex",
         callId: `codex-assistant-${randomUUID()}`,
         namespace: "codex_app",
         threadId,

@@ -181,7 +181,7 @@ function content() {
   if (s.page === "tasks")
     return `<div class="tasks-workspace ${s.selected ? "with-detail" : ""}">${list()}${detail()}</div>`;
   if (s.page === "connection")
-    return `<section class="page-content" data-screen="CA-12">${card("连接状态", `<dl>${pair("数据同步", status())}${pair("手机消息转发", s.desktopControlConnected ? "工作站控制通道已连接" : "工作站控制通道未连接")}${pair("服务地址", s.connection?.apiUrl)}${pair("最近采集", fmt(s.lastSync))}</dl><div class="actions"><button class="primary" data-refresh-state>重新读取状态</button><button data-edit>编辑连接</button></div>`)}${card("Windows 工作站", `<p>关闭窗口后继续在托盘运行。双击托盘图标恢复窗口，右键菜单选择“退出”停止采集。</p><details><summary>诊断详情</summary><p>设备 ${esc(s.connection?.deviceId || "未提供")}</p><p>协议 codex-assistant.v3</p></details>`)}</section>`;
+    return `<section class="page-content" data-screen="CA-12">${card("连接状态", `<dl>${pair("数据同步", status())}${pair("手机消息转发", s.desktopControlConnected ? "工作站控制通道已连接" : "工作站控制通道未连接")}${pair("服务地址", s.connection?.apiUrl)}${pair("最近采集", fmt(s.lastSync))}</dl><div class="actions"><button class="primary" data-refresh-state>重新读取状态</button><button data-edit>编辑连接</button></div>`)}${card("Windows 工作站", `<p>关闭窗口后继续在托盘运行。双击托盘图标恢复窗口，右键菜单选择“退出”停止采集。</p><details><summary>诊断详情</summary><p>设备 ${esc(s.connection?.deviceId || "未提供")}</p><p>协议 codex-assistant.v4</p></details>`)}</section>`;
   if (s.page === "appearance")
     return `<section class="page-content" data-screen="CA-09">${card(
       "外观",
@@ -196,7 +196,7 @@ function content() {
         )
         .join("")}</div></fieldset>`,
     )}</section>`;
-  return `<section class="page-content" data-screen="CA-11 CA-08">${card("关于与更新", `<div class="brand">${icon("tasks")}<strong>CodexAssistant</strong></div><p class="muted">Windows 工作站与 Android 任务进度助手</p><dl>${pair("当前 Windows 版本", s.update?.currentVersion || "检查更新以读取版本")}${pair("协议版本", "codex-assistant.v3")}</dl><button class="primary" data-update ${s.checking ? "disabled" : ""}>${s.checking ? "检查中…" : "检查更新"}</button>${s.update ? `<p class="notice">${s.update.available ? `发现版本 ${esc(s.update.latestVersion)}` : "当前没有可用更新"}</p><div class="actions">${s.update.windowsUrl ? '<button data-download="windows">下载 Windows 版本</button>' : ""}${s.update.androidUrl ? '<button data-download="android">下载 Android 版本</button>' : ""}</div><p class="muted">下载在系统浏览器中打开，安装需手动完成。</p>` : ""}`)}</section>`;
+  return `<section class="page-content" data-screen="CA-11 CA-08">${card("关于与更新", `<div class="brand">${icon("tasks")}<strong>CodexAssistant</strong></div><p class="muted">Windows 工作站与 Android 任务进度助手</p><dl>${pair("当前 Windows 版本", s.update?.currentVersion || "检查更新以读取版本")}${pair("协议版本", "codex-assistant.v4")}</dl><button class="primary" data-update ${s.checking ? "disabled" : ""}>${s.checking ? "检查中…" : "检查更新"}</button>${s.update ? `<p class="notice">${s.update.available ? `发现版本 ${esc(s.update.latestVersion)}` : "当前没有可用更新"}</p><div class="actions">${s.update.windowsUrl ? '<button data-download="windows">下载 Windows 版本</button>' : ""}${s.update.androidUrl ? '<button data-download="android">下载 Android 版本</button>' : ""}</div><p class="muted">下载在系统浏览器中打开，安装需手动完成。</p>` : ""}`)}</section>`;
 }
 function render() {
   theme();

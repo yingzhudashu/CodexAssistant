@@ -14,7 +14,9 @@ Electron 使用 contextIsolation、sandbox、关闭 nodeIntegration；IPC 同时
 
 自动快照只上传脱敏标题、项目名、计划、状态、动作类型、时间和公开 Goal。sanitizeText 移除常见路径、密钥形状、多余空白并截断，不保证识别所有业务秘密。主动消息、主动详情、审批上下文和回答是用户要求传输的内容，不能把“自动同步脱敏”扩展成它们不含正文的承诺。服务端只中转控制正文，不将完整历史存入任务库。
 
-Trace 直接上传、exporter 和桌面本地日志均按同一白名单投影，普通错误文本替换为安全代码。Android 日志不保存正文。诊断数据仍包含关联 ID，分享前需审查。rollout 的文件时间只是可修改的观测证据，不是可信的进程证明。
+Trace 直接上传、exporter 和桌面本地日志均按同一白名单投影，普通错误文本替换为安全代码。Android日志不保存正文。诊断数据仍包含关联ID，分享前需审查。rollout的文件时间只是可修改的观测证据，不是可信的进程证明。
+
+服务端任务快照和关联任务事件保存在SQLite；schema7将v6历史快照与事件移入带30天恢复期的独立归档表。归档列表/恢复/永久清空均需共享Bearer Token；该Token无单设备隔离，因此持有者可以查看或修改全部服务器任务及恢复数据。任务库不保存完整Codex回合正文、媒体文件或原始文件路径；媒体中继尚未实现。客户端本地记录管理也尚未实现。
 
 ## 发布和工作区
 
@@ -30,4 +32,10 @@ Android 更新需要原 release keystore；Windows 构建默认未签名，不�
 
 ## 当前依赖审计
 
-当前锁文件在2026-10-23通过官方npm安全审计：生产与开发依赖已报告漏洞均为0。Fastify、markdown-it、Electron、Vitest及受影响的兼容传递依赖已升级到修复版本。此结果只针对该时点的已知公告，不保证不存在未披露漏洞；不以关闭校验、旧运行时或降低CSP作为兼容方案。
+历史结果：2026-10-23 的锁文件通过官方npm安全审计，生产与开发依赖报告漏洞均为0；此结论只代表当时已知公告。
+
+2026-12-28 当前工作副本复核后，直接依赖更新为 Electron 44.13.3、electron-builder 26.18.1、ws 8.23.4、semver 7.8.6；`npm audit --omit=dev --registry=https://registry.npmjs.org` 报告生产依赖0项。全依赖审计报告8项（7项中危、1项高危），均在electron-builder构建依赖树，涉及minimatch、semver和tar。npm给出的自动修复会降级electron-builder至25.1.0；当前未采用该降级，也未强制覆盖传递依赖主版本，以免引入未经验证的构建链变化。未验证的工具链风险仍阻止发行。配置的镜像不实现npm审计接口，检查时显式使用官方npm registry；未修改用户级npm配置。
+
+Android 当前 `targetSdk=35`，安装包由自托管下载站和 GitHub 直接分发，不通过 Google Play。Google Play 从2026-08-31起要求新应用及更新以 API 36 或更高为目标；若将来切换到 Play 分发，必须先升级目标 SDK并验收其新运行行为（见[Google Play 目标 API 要求](https://developer.android.com/google/play/requirements/target-sdk)）。`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 是为用户主动开启息屏及时同步保留的功能；Android lint会提示该权限涉及 Play 政策。Play仅在 Doze/待机限制确实妨碍应用核心功能时允许申请直接豁免，因此渠道切换前需按正式分发说明重新审查，不能以忽略 lint 代替政策判定（见[Doze/电池豁免政策](https://developer.android.com/training/monitoring-device-state/doze-standby)）。
+
+审计结果只反映该时点公告和锁文件，不保证没有未披露漏洞；不以关闭校验、降级运行时或降低CSP作为规避方式。

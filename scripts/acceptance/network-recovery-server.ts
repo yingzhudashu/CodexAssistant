@@ -27,9 +27,9 @@ server.app.post('/acceptance/disconnect', async () => {
 });
 await server.app.listen({ host: '127.0.0.1', port: 33241 });
 const now = new Date().toISOString();
-await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v3/events',
+await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events',
   headers: { authorization: `Bearer ${token}` }, payload: {
-    protocolVersion: 'codex-assistant.v3', deviceId: 'acceptance', localSequence: 1, occurredAt: now,
+    protocolVersion: 'codex-assistant.v4', deviceId: 'acceptance', localSequence: 1, occurredAt: now,
     trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' },
     task: { id: 'network-test', title: '网络恢复验收', status: 'running', runtimeStatus: 'active',
       activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: now, changedAt: now },

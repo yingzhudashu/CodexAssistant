@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CodexDesktopHost, NativeHostPipe } from '../src/codex-host.js';
+import { CodexDesktopHost, isDesktopToolsPipeName, NativeHostPipe } from '../src/codex-host.js';
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
@@ -31,6 +31,32 @@ async function fixture(handler: (message: any, socket: net.Socket) => void) {
 }
 const reply = (socket: net.Socket, id: number, result: unknown) => socket.write(frame({ jsonrpc: '2.0', id, result }));
 const catalog = { tools: [{ name: 'send_message_to_thread', namespace: 'codex_app' }] };
+
+it('recognizes the current Codex app-tools pipe and excludes browser-use pipes', () => {
+  expect(isDesktopToolsPipeName('codex-app-tools-efe0e89b-9c4e-4232-957d-3c23897a112a')).toBe(true);
+  expect(isDesktopToolsPipeName('codex-browser-use-2d441ef8-d410-4314-8629-fe642e13e7f7.session-test')).toBe(false);
+  expect(isDesktopToolsPipeName('codex-app-tools-not-a-uuid')).toBe(false);
+});
+
+it('exposes only a numeric JSON-RPC code and never the host error body', async () => {
+  const f = await fixture((message, socket) => {
+    socket.write(frame({
+      jsonrpc: '2.0',
+      id: message.id,
+      error: { code: -32602, message: 'C:/private/session-content' },
+    }));
+  });
+  const pipe = new NativeHostPipe(f.path);
+  cleanups.push(() => pipe.close());
+  let message = '';
+  try {
+    await pipe.request('tools/call', {});
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  expect(message).toBe('CODEX_HOST_RPC_ERROR_-32602');
+  expect(message).not.toContain('private/session-content');
+});
 
 it('shares concurrent connections and matches fragmented, coalesced out-of-order replies', async () => {
   const f = await fixture((m, socket) => {
@@ -75,7 +101,10 @@ it('never retries a write with a lost acknowledgement, and rediscovers on a late
   expect(writes).toBe(1);
   await host.sendMessage('thread', 'manual retry'); expect(writes).toBe(2);
   expect(f.messages.filter(m => m.method === 'tools/list')).toHaveLength(2);
-  expect(f.messages.at(-1).params.arguments).toEqual({ threadId: 'thread', prompt: 'manual retry' });
+  expect(f.messages.at(-1).params).toMatchObject({
+    callerSource: 'codex',
+    arguments: { hostId: 'local', threadId: 'thread', prompt: 'manual retry' },
+  });
 });
 
 it.each([false, null, 'true'])('does not turn success=%j into acceptance', async success => {

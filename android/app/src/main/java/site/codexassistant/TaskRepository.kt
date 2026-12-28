@@ -31,6 +31,14 @@ data class TaskState(
     val connectionStatus: String = "connecting",
     val cursor: Long = 0,
     val tasks: List<TaskSnapshot> = emptyList(),
+    val localRecords: List<TaskSnapshot> = emptyList(),
+    val localArchive: List<LocalArchivedRecord> = emptyList(),
+    val serverArchive: List<ServerArchivedRecord> = emptyList(),
+    val serverArchiveCursor: String? = null,
+    val serverArchiveLoaded: Boolean = false,
+    val recordLoading: Boolean = false,
+    val recordError: String? = null,
+    val localRecordError: String? = null,
     val taskChanges: Map<String, TaskChange> = emptyMap(),
     val error: String? = null,
     val retryAttempt: Int = 0,
@@ -210,7 +218,7 @@ internal constructor(
                             .toRequestBody("application/json".toMediaType())
                     val request =
                         Request.Builder()
-                            .url("${baseUrl()}/codex-assistant/api/v3/traces/spans")
+                            .url("${baseUrl()}/codex-assistant/api/v4/traces/spans")
                             .header("Authorization", "Bearer $accessToken")
                             .post(body)
                             .build()
@@ -332,7 +340,7 @@ internal constructor(
                 Request.Builder()
                     .url(
                         baseUrl().replaceFirst(Regex("^http"), "ws") +
-                            "/codex-assistant/api/v3/stream"
+                            "/codex-assistant/api/v4/stream"
                     )
                     .build()
             socket =
@@ -437,7 +445,12 @@ internal constructor(
                                             trySend(state)
                                         }
                                         "snapshot" -> {
-                                            check(state.connectionStatus == "subscribing")
+                                            // 服务器会在记录删除/恢复后推送完整快照；
+                                            // 已连接状态也必须接受它，不能把服务端清理误当成协议错误。
+                                            check(
+                                                state.connectionStatus == "subscribing" ||
+                                                    state.connected
+                                            )
                                             deadlineJob?.cancel()
                                             deadlineJob = null
                                             retryAttempt = 0

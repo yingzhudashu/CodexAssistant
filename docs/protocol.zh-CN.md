@@ -1,6 +1,6 @@
 # 协议说明
 
-当前协议版本固定为 `codex-assistant.v3`。桌面端、服务端和 Android 必须使用同一协议版本，旧版本直接拒绝。
+当前协议版本固定为 `codex-assistant.v4`。桌面端、服务端和 Android 必须使用同一协议版本，旧版本直接拒绝。
 
 ## 事件
 
@@ -34,11 +34,11 @@
 ## HTTP
 
 - `GET /codex-assistant/health`：无需业务 Token，返回协议版本、RSS、订阅数和数据库计数。
-- `POST /codex-assistant/api/v3/events`：Bearer Token 鉴权，写入事件。
-- `POST /codex-assistant/api/v3/traces/spans`：批量写入最多 100 个安全 span。
-- `GET /codex-assistant/api/v3/tasks`：Bearer Token 鉴权，返回当前任务。
-- `GET /codex-assistant/api/v3/traces/:traceId`：Bearer Token 鉴权，返回最多 1000 个 span。
-- `GET /codex-assistant/api/v3/stream`：WebSocket auth/subscribe。
+- `POST /codex-assistant/api/v4/events`：Bearer Token 鉴权，写入事件。
+- `POST /codex-assistant/api/v4/traces/spans`：批量写入最多 100 个安全 span。
+- `GET /codex-assistant/api/v4/tasks`：Bearer Token 鉴权，返回当前任务。
+- `GET /codex-assistant/api/v4/traces/:traceId`：Bearer Token 鉴权，返回最多 1000 个 span。
+- `GET /codex-assistant/api/v4/stream`：WebSocket auth/subscribe。
 - Android 不登记云端推送令牌；前台服务直接使用现有 WebSocket 接收事件并生成本地通知。
 
 Android 序列化启用 `encodeDefaults=true` 和 `explicitNulls=false`：auth/subscribe 的 type、protocolVersion 即使有默认值也必须发送，可选 null 字段则省略。必须收到 snapshot 才标记已连接；回放 event 不提前切换连接状态。重复序号忽略，snapshot 游标按服务端值校准。
@@ -90,9 +90,13 @@ commandExecution/fileChange/requestApproval 显示命令、目录、原因或修
 
 ## 版本与资源边界
 
-唯一 API 前缀 /codex-assistant/api/v3，SQLite schema=6。客户端源码版本及发布状态见[发布说明](release.zh-CN.md)，本文不保存旧发布历史。
+唯一 API 前缀 /codex-assistant/api/v4，SQLite schema=7。新增记录归档/恢复 HTTP 操作，不改变 v3 实时事件字段。客户端源码版本及发布状态见[发布说明](release.zh-CN.md)，本文不保存旧发布历史。
 
-工作站在完成订阅后发送严格身份消息：`{"type":"role","protocolVersion":"codex-assistant.v3","role":"desktop"}`。额外字段、错误版本或第二个在线控制器均拒绝。所有连接须在 15 秒内完成认证和订阅。
+## 服务端记录生命周期
+
+以下操作均使用 `Authorization: Bearer <token>`，只作用于服务器记录。`DELETE /api/v4/tasks/:taskId` 删除指定任务活动副本，`DELETE /api/v4/tasks` 清空全部活动副本；服务器把活动快照及关联事件放入30天恢复区，并阻止仍在同步的同一工作站立即重建已手动删除项。`GET /api/v4/records/archive?limit=100&beforeId=<id>` 按归档ID倒序分页，最多500条；`POST /api/v4/records/archive/:archiveId/restore` 只允许恢复未过期记录，恢复后以完整快照广播；`DELETE /api/v4/records/archive` 永久清空恢复区且不可恢复。过期记录返回 `record_not_found`。这些路由不改变手机或桌面本地存储；客户端本地删除/回收站界面仍未实现。
+
+工作站在完成订阅后发送严格身份消息：`{"type":"role","protocolVersion":"codex-assistant.v4","role":"desktop"}`。额外字段、错误版本或第二个在线控制器均拒绝。所有连接须在 15 秒内完成认证和订阅。
 
 控制请求全局最多 256 条，30 秒无响应即释放并返回关联 failed，说明结果未确认；此时不得重发普通消息。待答交互最多 1000，终态缓存最多 1000。初始事件回放最多 500 条，达到 256 KiB 发送缓冲时提前结束回放，由完整 snapshot 校准；不能将回放当完整审计日志。
 

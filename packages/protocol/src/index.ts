@@ -1,7 +1,7 @@
 import Type, { type Static, type TSchema } from "typebox";
 import { Compile, type Validator } from "typebox/compile";
 
-export const PROTOCOL_VERSION = "codex-assistant.v3" as const;
+export const PROTOCOL_VERSION = "codex-assistant.v4" as const;
 
 const Strict = <const T extends Parameters<typeof Type.Object>[0]>(
   properties: T,
@@ -281,6 +281,45 @@ export const TasksResponseSchema = Strict({
 });
 export type TasksResponse = Static<typeof TasksResponseSchema>;
 
+export const ArchivedRecordReasonSchema = Type.Union([
+  Type.Literal("deleted"),
+  Type.Literal("retention"),
+]);
+export const ArchivedRecordSchema = Strict({
+  id: Type.Integer({ minimum: 1 }),
+  deviceId: Identifier,
+  taskId: Identifier,
+  task: TaskSnapshotSchema,
+  archivedAt: IsoTimestamp,
+  expiresAt: IsoTimestamp,
+  reason: ArchivedRecordReasonSchema,
+});
+export type ArchivedRecord = Static<typeof ArchivedRecordSchema>;
+export const RecordArchiveResponseSchema = Strict({
+  protocolVersion: Type.Literal(PROTOCOL_VERSION),
+  records: Type.Array(ArchivedRecordSchema, { maxItems: 500 }),
+  nextCursor: Type.Optional(Type.String({ pattern: "^[1-9][0-9]{0,14}$" })),
+});
+export type RecordArchiveResponse = Static<typeof RecordArchiveResponseSchema>;
+export const RecordDeleteResponseSchema = Strict({
+  accepted: Type.Literal(true),
+  deleted: Type.Integer({ minimum: 0 }),
+  recoverableForDays: Type.Literal(30),
+});
+export type RecordDeleteResponse = Static<typeof RecordDeleteResponseSchema>;
+export const RecordRestoreResponseSchema = Strict({
+  accepted: Type.Literal(true),
+  task: TaskSnapshotSchema,
+});
+export type RecordRestoreResponse = Static<typeof RecordRestoreResponseSchema>;
+export const RecordArchiveClearResponseSchema = Strict({
+  accepted: Type.Literal(true),
+  permanentlyDeleted: Type.Integer({ minimum: 0 }),
+});
+export type RecordArchiveClearResponse = Static<
+  typeof RecordArchiveClearResponseSchema
+>;
+
 export const ErrorCodeSchema = Type.Union([
   Type.Literal("auth_required"),
   Type.Literal("protocol_unsupported"),
@@ -288,6 +327,8 @@ export const ErrorCodeSchema = Type.Union([
   Type.Literal("schema_mismatch"),
   Type.Literal("internal_error"),
   Type.Literal("trace_not_found"),
+  Type.Literal("record_not_found"),
+  Type.Literal("media_not_found"),
 ]);
 export type ErrorCode = Static<typeof ErrorCodeSchema>;
 
@@ -400,6 +441,34 @@ export const InteractionResultSchema = Strict({
   error: Type.Optional(Type.String({ maxLength: 500 })),
 });
 export type InteractionResult = Static<typeof InteractionResultSchema>;
+export const MediaAttachmentSchema = Type.Union([
+  Strict({
+    id: Type.String({ pattern: "^[a-f0-9]{32}$" }),
+    name: Type.String({ minLength: 1, maxLength: 180 }),
+    mimeType: Type.String({ minLength: 3, maxLength: 80 }),
+    byteLength: Type.Integer({ minimum: 1, maximum: 8 * 1024 * 1024 }),
+    expiresAt: IsoTimestamp,
+    status: Type.Literal("ready"),
+  }),
+  Strict({
+    name: Type.String({ minLength: 1, maxLength: 180 }),
+    mimeType: Type.Optional(Type.String({ minLength: 3, maxLength: 80 })),
+    byteLength: Type.Optional(Type.Integer({ minimum: 0 })),
+    status: Type.Literal("unavailable"),
+    reason: Type.Union([
+      Type.Literal("too_large"),
+      Type.Literal("unsupported"),
+      Type.Literal("source_missing"),
+      Type.Literal("transfer_failed"),
+    ]),
+  }),
+]);
+export type MediaAttachment = Static<typeof MediaAttachmentSchema>;
+export const MediaUploadResponseSchema = Strict({
+  accepted: Type.Literal(true),
+  media: MediaAttachmentSchema,
+});
+export type MediaUploadResponse = Static<typeof MediaUploadResponseSchema>;
 export const DetailMessageSchema = Strict({
   type: Type.Literal("detail"),
   protocolVersion: Type.Literal(PROTOCOL_VERSION),
@@ -407,6 +476,7 @@ export const DetailMessageSchema = Strict({
   threadId: Identifier,
   turns: Type.Array(Type.Unknown(), { maxItems: 50 }),
   cursor: Type.Optional(Type.String({ maxLength: 500 })),
+  media: Type.Optional(Type.Array(MediaAttachmentSchema, { maxItems: 20 })),
 });
 export type DetailMessage = Static<typeof DetailMessageSchema>;
 export const ResultMessageSchema = Strict({

@@ -40,10 +40,10 @@ try {
     const requestStarted = performance.now();
     const response = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         deviceId: "perf-device",
         localSequence: index,
         occurredAt: new Date().toISOString(),
@@ -67,7 +67,7 @@ try {
   const snapshotStarted = performance.now();
   const snapshot = await server.app.inject({
     method: "GET",
-    url: "/codex-assistant/api/v3/tasks",
+    url: "/codex-assistant/api/v4/tasks",
     headers: { authorization: `Bearer ${token}` },
   });
   const snapshotMs = performance.now() - snapshotStarted;
@@ -98,10 +98,10 @@ try {
         const start = performance.now();
         const result = await server.app.inject({
           method: "POST",
-          url: "/codex-assistant/api/v3/events",
+          url: "/codex-assistant/api/v4/events",
           headers: { authorization: `Bearer ${token}` },
           payload: {
-            protocolVersion: "codex-assistant.v3",
+            protocolVersion: "codex-assistant.v4",
             deviceId: "perf-device",
             localSequence: index,
             occurredAt: task.updatedAt,
@@ -128,7 +128,7 @@ try {
     const start = performance.now();
     const result = await server.app.inject({
       method: "GET",
-      url: "/codex-assistant/api/v3/tasks",
+      url: "/codex-assistant/api/v4/tasks",
       headers: { authorization: `Bearer ${token}` },
     });
     queries.push(performance.now() - start);

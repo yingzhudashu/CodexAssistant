@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.22.2"
   },
   "scripts": {
     "clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-workspace.ps1",
@@ -26,11 +26,18 @@
     "test:endurance": "node --import tsx scripts/acceptance/server-endurance.ts"
   },
   "devDependencies": {
+    "@electron/rebuild": "4.2.1",
     "@types/node": "24.12.4",
     "@types/ws": "8.18.1",
     "prettier": "3.9.6",
     "tsx": "4.22.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "node-gyp": "13.2.0",
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    }
   }
 }

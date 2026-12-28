@@ -217,12 +217,25 @@ internal fun openDownload(context: android.content.Context, url: String?) {
 }
 
 @Composable
-private fun NavIcon(settings: Boolean) {
+private fun NavIcon(page: String) {
     Canvas(Modifier.size(20.dp)) {
         val c = Color(0xFF7B8A98)
-        if (settings)
+        if (page == "settings")
             drawCircle(c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-        else
+        else if (page == "records") {
+            drawRoundRect(
+                c,
+                topLeft = androidx.compose.ui.geometry.Offset(3.dp.toPx(), 3.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 14.dp.toPx()),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+            )
+            for (i in 0..1) drawLine(
+                c,
+                androidx.compose.ui.geometry.Offset(6.dp.toPx(), (8 + i * 4).dp.toPx()),
+                androidx.compose.ui.geometry.Offset(14.dp.toPx(), (8 + i * 4).dp.toPx()),
+                1.5.dp.toPx(),
+            )
+        } else
             for (i in 0..2) drawLine(
                 c,
                 androidx.compose.ui.geometry.Offset(2.dp.toPx(), (4 + i * 6).dp.toPx()),
@@ -263,11 +276,12 @@ private fun TaskHome(
             bottomBar = {
                 if (!rail && primaryPage)
                     NavigationBar {
-                        listOf("tasks" to "任务", "settings" to "设置").forEach { (id, title) ->
+                        listOf("tasks" to "任务", "records" to "记录", "settings" to "设置").forEach {
+                            (id, title) ->
                             NavigationBarItem(
-                                selected = if (id == "tasks") page == id else page != "tasks",
+                                selected = page == id,
                                 onClick = { page = id },
-                                icon = { NavIcon(id != "tasks") },
+                                icon = { NavIcon(id) },
                                 label = { Text(title) },
                             )
                         }
@@ -277,16 +291,17 @@ private fun TaskHome(
             Row(Modifier.fillMaxSize().padding(insets)) {
                 if (rail && primaryPage)
                     NavigationRail(Modifier.width(80.dp)) {
-                        listOf("tasks" to "任务", "settings" to "设置").forEach { (id, title) ->
+                        listOf("tasks" to "任务", "records" to "记录", "settings" to "设置").forEach {
+                            (id, title) ->
                             NavigationRailItem(
                                 selected = page == id,
                                 onClick = { page = id },
-                                icon = { NavIcon(id != "tasks") },
+                                icon = { NavIcon(id) },
                                 label = { Text(title) },
                             )
                         }
                     }
-                if (page != "tasks")
+                if (page == "settings")
                     SettingsPage(
                         page,
                         { page = it },
@@ -295,6 +310,7 @@ private fun TaskHome(
                         onEditConnection,
                         Modifier.weight(1f),
                     )
+                else if (page == "records") RecordManagementPage(vm, state, Modifier.weight(1f))
                 else {
                     if (dual || selected == null)
                         PullToRefreshBox(
@@ -594,6 +610,18 @@ private fun TaskDetail(
                 items(detail?.turns ?: emptyList()) { turn ->
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Text(readableTurn(turn), Modifier.padding(12.dp))
+                    }
+                }
+                if (!detail?.media.isNullOrEmpty()) {
+                    item {
+                        Text("附件与媒体", style = MaterialTheme.typography.titleMedium)
+                        HorizontalDivider()
+                    }
+                    items(
+                        detail?.media.orEmpty(),
+                        key = { it.id ?: "unavailable-${it.name}-${it.status}" },
+                    ) { media ->
+                        MediaAttachmentCard(vm, media)
                     }
                 }
                 detail?.cursor?.let { cursor ->

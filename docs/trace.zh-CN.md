@@ -33,7 +33,7 @@ span 包含 traceId（32 位小写十六进制）、spanId/可选 parentSpanId�
 ## 查询
 
 ```text
-GET /codex-assistant/api/v3/traces/<traceId>?limit=1000
+GET /codex-assistant/api/v4/traces/<traceId>?limit=1000
 Authorization: Bearer <token>
 ```
 
@@ -50,3 +50,9 @@ app-server RPC 记录 `outcome=success/error`、单调时钟计算的 `latencyMs
 桌面与 Android 只有收到严格的 `{accepted:true,count:本批数量}` 才移除上传队列中的对应 span。空响应、错误数量或未知字段不是确认；桌面以 `phase=receipt` 记录该故障。诊断故障仍不改变业务提交结果。
 
 离线运行 `node scripts/analyze-trace.mjs <trace.jsonl> [trace.jsonl.1]`，输出 JSON 汇总：输入摘要、有效/坏行、每类调用次数、耗时直方图、错误及缺少 outcome 数、采集失败计数和未找到的父节点数。它只读文件，不输出任务标识、正文或原始错误；关联索引最多十万项，超过后显式标为截断。日志正在轮转时两份文件可能不属于同一时刻，严谨比较应由用户先导出稳定副本。父节点缺失也可能来自正常轮转或延迟上传，不能当成业务失败。
+
+## 已有 Trace 证据与判断边界
+
+已保存的离线汇总（2026-10-23）：两份轮转文件合计有效记录 27,568、坏行 0、重复 span 0、未解析父节点 0。RPC 记录中所有旧 `app_server.*` span 均缺少 `outcome`（5392 thread_read、5394 thread_items_list、5393 thread_turns_list、5394 thread_goal_get、3196 thread_list）；这些记录产生于 outcome 字段尚未落地的历史实现，因此既不能据此认定 RPC 全部成功，也不能把“没有 error”当作成功。父子完整和输入记录有效只证明该次离线汇总能解析这两份文件，不证明跨轮转日志或全链路采样无缺失。
+
+历史样本中，单次 `thread_goal_get` 最长 2356ms，`thread_turns_list` 1783ms、`thread_items_list` 1686ms；这提示诊断/页面响应可能受较慢官方读取影响，但它们是旧轮转窗口中的单次最大值，不代表当前 p95、可复现故障或持续退化。当前代码需结合新增的固定 `outcome`、单调 `latencyMs` 和同一稳定时间窗再判断趋势。当前机器的工作目录没有可安全读取的活动用户 JSONL Trace；不接触或导出用户目录中的凭据、会话或日志来补样本。

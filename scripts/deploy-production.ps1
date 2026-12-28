@@ -57,6 +57,8 @@ backup="/var/backups/codex-assistant/$release"
 previous="$(sudo readlink "$current" || true)"
 configs_changed=0
 service_touched=0
+migration_required=0
+migration_applied=0
 sudo install -d -m 0700 "$backup"
 for config in /etc/systemd/system/codex-assistant.service /etc/nginx/snippets/codex-assistant.locations.conf "$nginx_config"; do
   if sudo test -f "$config"; then sudo cp -a "$config" "$backup/$(basename "$config")"; fi
@@ -85,6 +87,12 @@ rollback() {
   status=$?
   trap - EXIT
   if [ "$status" -ne 0 ]; then
+    if [ "$migration_applied" -eq 1 ]; then
+      echo "Deployment health check failed after schema migration; keeping the schema7 candidate active for recovery." >&2
+      sudo systemctl restart codex-assistant.service || true
+      sudo rm -f "$state/.schema-migration-test-$release.sqlite" "$state/.schema-migration-test-$release.sqlite-wal" "$state/.schema-migration-test-$release.sqlite-shm" "$archive" "$unit" "$snippet" || true
+      exit "$status"
+    fi
     if [ "$service_touched" -eq 1 ]; then sudo systemctl stop codex-assistant.service || true; fi
     if [ "$configs_changed" -eq 1 ]; then
       for config in /etc/systemd/system/codex-assistant.service /etc/nginx/snippets/codex-assistant.locations.conf "$nginx_config"; do
@@ -104,6 +112,7 @@ rollback() {
     fi
     echo "Deployment failed; preserved release and recovery data at $backup" >&2
   fi
+  sudo rm -f "$state/.schema-migration-test-$release.sqlite" "$state/.schema-migration-test-$release.sqlite-wal" "$state/.schema-migration-test-$release.sqlite-shm" || true
   sudo rm -f "$archive" "$unit" "$snippet" || true
   exit "$status"
 }
@@ -122,18 +131,36 @@ sudo -u codexassistant -- env PATH=/opt/node-v22.23.2-linux-x64/bin:/usr/local/s
 expected_schema="$(sudo sed -n 's/^const SCHEMA_VERSION = \([0-9]*\);/\1/p' "$target/apps/server/dist/database.js")"
 test -n "$expected_schema"
 if sudo test -f "$state/codex-assistant.sqlite"; then
-  existing_schema="$(sudo python3 - "$state/codex-assistant.sqlite" <<'PY'
+  existing_state="$(sudo python3 - "$state/codex-assistant.sqlite" "$expected_schema" <<'PY'
 import sqlite3, sys
-with sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True) as connection:
+path, expected = sys.argv[1:]
+with sqlite3.connect('file:' + path + '?mode=ro', uri=True) as connection:
     tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-    if tables != ['devices', 'task_events', 'tasks', 'trace_spans']:
+    schema = connection.execute('PRAGMA user_version').fetchone()[0]
+    if schema == 6 and tables == ['devices', 'task_events', 'tasks', 'trace_spans'] and expected == '7':
+        print('MIGRATE_V6_TO_V7')
+    elif str(schema) == expected and tables == ['devices', 'record_archive', 'record_archive_events', 'record_suppressions', 'task_events', 'tasks', 'trace_spans']:
+        print('CURRENT')
+    else:
         raise SystemExit('SCHEMA_MISMATCH: existing database tables preserved; deployment stopped')
-    print(connection.execute('PRAGMA user_version').fetchone()[0])
 PY
 )"
-  if [ "$existing_schema" != "$expected_schema" ]; then
-    echo "SCHEMA_MISMATCH: deployment stopped; existing database and service preserved" >&2
-    exit 1
+  if [ "$existing_state" = "MIGRATE_V6_TO_V7" ]; then
+    migration_required=1
+    # 在切换服务前对一致性快照执行同一前向迁移；生产文件只会在后续服务启动时变更。
+    sudo install -o codexassistant -g codexassistant -m 0600 "$backup/codex-assistant-predeploy.sqlite" "$state/.schema-migration-test-$release.sqlite"
+    sudo -u codexassistant -- env NODE_ENV=production NODE_OPTIONS=--max-old-space-size=192 /opt/node-v22.23.2-linux-x64/bin/node --input-type=module -e 'const { TaskDatabase } = await import(process.argv[1]); const db = new TaskDatabase(process.argv[2]); db.close();' "$target/apps/server/dist/database.js" "$state/.schema-migration-test-$release.sqlite"
+    sudo python3 - "$state/.schema-migration-test-$release.sqlite" <<'PY'
+import sqlite3, sys
+path = sys.argv[1]
+with sqlite3.connect('file:' + path + '?mode=ro', uri=True) as connection:
+    assert connection.execute('PRAGMA user_version').fetchone()[0] == 7
+    tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    assert tables == ['devices', 'record_archive', 'record_archive_events', 'record_suppressions', 'task_events', 'tasks', 'trace_spans'], tables
+    assert connection.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+print('Schema6 to schema7 migration rehearsal: integrity=ok schema=7')
+PY
+    sudo rm -f "$state/.schema-migration-test-$release.sqlite" "$state/.schema-migration-test-$release.sqlite-wal" "$state/.schema-migration-test-$release.sqlite-shm"
   fi
 fi
 if ! sudo test -f "$environment"; then
@@ -164,13 +191,23 @@ sudo mv -Tf "$current.next" "$current"
 sudo systemctl daemon-reload
 sudo systemctl enable codex-assistant.service
 sudo systemctl restart codex-assistant.service
-for _ in $(seq 1 30); do
-  curl -fsS http://127.0.0.1:3240/codex-assistant/health >/dev/null && break
+if [ "$migration_required" -eq 1 ]; then migration_applied=1; fi
+health_ok=0
+for _ in $(seq 1 120); do
+  if curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3240/codex-assistant/health | python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("protocolVersion") == "codex-assistant.v4" else 1)'; then
+    health_ok=1
+    break
+  fi
   sleep 1
 done
-curl -fsS http://127.0.0.1:3240/codex-assistant/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["protocolVersion"] == "codex-assistant.v3"'
+if [ "$health_ok" -ne 1 ]; then
+  echo 'Local health check did not reach protocol v4 within 120 seconds.' >&2
+  sudo systemctl --no-pager --full status codex-assistant.service >&2 || true
+  sudo journalctl -u codex-assistant.service -n 80 --no-pager >&2 || true
+  exit 1
+fi
 sudo systemctl reload nginx
-curl -fsS '__PUBLIC_ORIGIN__/codex-assistant/health' | python3 -c 'import json,sys; assert json.load(sys.stdin)["protocolVersion"] == "codex-assistant.v3"'
+curl --connect-timeout 5 --max-time 20 -fsS '__PUBLIC_ORIGIN__/codex-assistant/health' | python3 -c 'import json,sys; assert json.load(sys.stdin).get("protocolVersion") == "codex-assistant.v4"'
 # Keep every prior immutable release available for rollback; clean these only through a separately reviewed operation.
 sudo rm -f "$archive" "$unit" "$snippet"
 echo "CodexAssistant production release active: $release"

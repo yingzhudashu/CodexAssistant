@@ -1,0 +1,54 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { projectMobileDetail } from "../src/mobile-media.js";
+
+const temporary: string[] = [];
+afterEach(async () => {
+  await Promise.all(temporary.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+it("relays typed data URIs, strips private media bytes and leaves file-id payloads unavailable", async () => {
+  const bytes = Buffer.from([1, 2, 3, 255]);
+  const encoded = `data:image/png;base64,${bytes.toString("base64")}`;
+  const upload = vi.fn(async (name: string, mimeType: string, payload: Buffer) => ({
+    id: "a".repeat(32),
+    name,
+    mimeType,
+    byteLength: payload.length,
+    expiresAt: "2026-12-28T12:00:00.000Z",
+    status: "ready" as const,
+  }));
+  const result = await projectMobileDetail(
+    [
+      { type: "userMessage", content: [{ type: "input_image", image_url: encoded }] },
+      { type: "userMessage", content: [{ type: "input_file", file_id: "codex-file-id" }] },
+    ],
+    upload,
+  );
+
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(upload).toHaveBeenCalledWith("附件", "image/png", bytes);
+  expect(result.media.map((item) => item.status)).toEqual(["ready", "unavailable"]);
+  expect(result.media[1]?.reason).toBe("unsupported");
+  expect(JSON.stringify(result.turns)).not.toContain(encoded);
+  expect(JSON.stringify(result.turns)).not.toContain("codex-file-id");
+  expect(JSON.stringify(result.turns)).toContain("[媒体已安全中继]");
+});
+
+it("reads only regular typed local media under the small-file limit and handles transfer failure", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-mobile-media-"));
+  temporary.push(directory);
+  const filePath = join(directory, "test.png");
+  await writeFile(filePath, Buffer.from([9, 8, 7]));
+  const result = await projectMobileDetail(
+    [{ type: "localImage", path: filePath }],
+    async () => {
+      throw new Error("network unavailable");
+    },
+  );
+
+  expect(result.media).toMatchObject([{ name: "test.png", status: "unavailable", reason: "transfer_failed" }]);
+  expect(JSON.stringify(result.turns)).not.toContain(filePath);
+});

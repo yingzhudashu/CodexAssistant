@@ -12,7 +12,7 @@ it("keeps business metrics correct across commits, retries, rollback, external w
   let database = new TaskDatabase(path);
   const external = new DatabaseSync(path);
   const event: IngestEvent = {
-    protocolVersion: "codex-assistant.v3",
+    protocolVersion: "codex-assistant.v4",
     deviceId: "synthetic",
     localSequence: 1,
     occurredAt: "2026-12-10T00:00:00.000Z",

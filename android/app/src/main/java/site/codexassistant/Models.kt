@@ -3,9 +3,9 @@ package site.codexassistant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
-const val PROTOCOL_VERSION = "codex-assistant.v3"
+const val PROTOCOL_VERSION = "codex-assistant.v4"
 
-// 这些模型与 packages/protocol 的 codex-assistant.v3 一一对应，未知字段由 Json 严格拒绝。
+// 这些模型与 packages/protocol 的 codex-assistant.v4 一一对应，未知字段由 Json 严格拒绝。
 @Serializable
 data class TaskGoal(
     val objective: String,
@@ -51,6 +51,33 @@ data class TaskSnapshot(
         require(status in setOf("running", "completed", "failed", "needs_action")) { "未知任务状态" }
     }
 }
+
+@Serializable
+data class LocalArchivedRecord(
+    val id: Long,
+    val taskId: String,
+    val task: TaskSnapshot,
+    val archivedAt: String,
+    val expiresAt: String,
+)
+
+@Serializable
+data class ServerArchivedRecord(
+    val id: Long,
+    val deviceId: String,
+    val taskId: String,
+    val task: TaskSnapshot,
+    val archivedAt: String,
+    val expiresAt: String,
+    val reason: String,
+)
+
+@Serializable
+data class ServerArchivePage(
+    val protocolVersion: String,
+    val records: List<ServerArchivedRecord>,
+    val nextCursor: String? = null,
+)
 
 @Serializable
 data class TraceContext(val traceId: String, val spanId: String, val parentSpanId: String? = null)
@@ -156,6 +183,18 @@ data class DetailMessage(
     val threadId: String,
     val turns: List<JsonElement> = emptyList(),
     val cursor: String? = null,
+    val media: List<MediaAttachment> = emptyList(),
+)
+
+@Serializable
+data class MediaAttachment(
+    val id: String? = null,
+    val name: String,
+    val mimeType: String? = null,
+    val byteLength: Long? = null,
+    val expiresAt: String? = null,
+    val status: String,
+    val reason: String? = null,
 )
 
 @Serializable

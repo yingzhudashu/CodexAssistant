@@ -1,33 +1,47 @@
-# 成品质量与可用性审查
+# CodexAssistant 成品审查、优化与发布
 
 ## 目标与授权
 
-保留功能及历史用户数据，优化性能和诊断，核对代码/设计/文档并验证。用户追加授权：充分验收后部署既有服务器、发布两端应用，并推送全部修改到远端仓库。范围含本地工作副本、专用模拟器、既有CodexAssistant生产服务及下载清单；真实用户会话写入仍未授权。不添加兼容层或migration。
+完成前后端功能优化、Trace 与数据链路审查、记录生命周期、媒体中继、文档整理、性能/稳定性测试和发布验收。用户已明确授权：整理现有服务器超过 30 天的历史数据、部署服务、更新服务器安装包、更新本机 Windows 桌面端，并在验收通过后推送仓库。真实生产业务写入仅允许用户指定的“测试会话”；不自动重发消息，不生成替代 Android 签名。
 
-## 已完成证据
+## 当前绑定对象
 
-- 原基线2f97f96，审查分支codex/quality-usability-review；原工作树保持不变。
-- TypeBox编译校验、只读任务快照缓存；删除无调用的服务通知分支，减少冗余查询与解析。
-- 初始化失败可恢复、RPC诊断结果/耗时、失败轮询上报、两端严格Trace确认、跨连接回执隔离和临时凭据清理。
-- 部署不匹配schema/表集合明确中止；隔离验证3种分支均不改写数据库。
-- 依赖升级并通过官方npm全依赖审计：0项。Node21文件/91项通过，Android单测/格式/Debug构建/lint及正式签名Release构建通过。
-- Electron44.9.3真实renderer全部通过；Android UI、20次前后台、3次断网、通知突发/Doze/短锁通过。正式2.0.20→2.0.21在专用模拟器覆盖安装保留凭据、地址和主题；已关闭本轮模拟器。
-- 最终性能短测通过既有全部门槛；30分钟HTTP/WS耐久通过，1000任务/4481事件/5次重连/7次快照一致，无持续内存增长。历史失败样本保留在交付证据，不挑选性删除。
-- 设计规格、协议、运维、发布及验收文档已核对；重复阶段流水已清理；前端图文重新生成。当前源码为Windows2.0.23、Android2.0.21/code24；服务及两个客户端已按追加授权发布。
-- Claude plan(max)因额度不足未完成；方案、实施和复核均由GPT完成，没有宣称Opus验收。
+- 工作副本：`D:\AIhub\CodexAssistant`
+- 服务器 SSH 别名：本机 SSH 配置中的 `robotclaw-server`
+- 服务入口：`https://robotclaw.site`
+- 协议：`codex-assistant.v4`
+- SQLite schema：`7`
+- Windows：`2.0.25`
+- Android：`2.0.23` / `versionCode=26`
 
-## 交付及边界
+## 已完成并有证据的结果
 
-最终验收细节见docs/acceptance.zh-CN.md。交付包括源码归档、重建补丁、验证记录、可执行回滚和本地安装包；原始证据保存于仓库外的交付目录。
+- 手机到桌面消息路由：发现 `codex-app-tools-<UUID>`，调用参数包含 `callerSource=codex` 和 `hostId=local`；“测试会话”按用户授权只发送一次并收到完成回执。
+- Android 本地记录和服务器记录独立，分别支持删除、清空、回收站恢复和永久清空；服务器活动记录保留 30 天，归档 30 天内可恢复。
+- schema6→7 一次性历史整理、删除抑制、在线完整快照同步、小附件中继和 Android 图片预览已实现。
+- Node 27 个测试文件/103 项通过；`npm run build`、format、docs、privacy、design 通过。
+- Electron renderer 验收通过，`errors=[]`，1000 条列表刷新约 79 ms；Windows 2.0.25 安装器已构建并覆盖安装到本机。
+- Android Kotlin 格式、37 项单测、Debug 构建、lint 通过（0 error、2 warning）；专用模拟器的记录管理和快照同步验收通过。
+- 性能短测通过：ingest p95 1.11 ms、并发 p95 15.63 ms、查询 p95 1.68 ms、事件循环 p95 28.02 ms、RSS 增量约 50.87 MiB、单核 CPU 67.80%。
+- 官方 npm registry 生产依赖和全量依赖审计均为 0 项；打包链已升级到 electron-builder 27.0.0-alpha.18 并验证 Windows 构建。
+- 服务器当前 active，回环/公网 health 均为 v4；schema7 数据库 integrity=ok，线上指标 83 个活动任务、299 个期内归档、344,933 个事件、traceFailedExports=0、traceUploadFailures=0。
+- 已按授权完成一次生产部署复验，当前 release 为 `20261228044031-5ab5c6b21585`，备份存在且服务 `NRestarts=0`；服务器联合下载清单已原子切换到 Windows `2.0.25`，公网安装器大小/缓存校验通过，Android 仍保留 `2.0.21/code24`。
+- 文档已按当前源码重写；`npm run check:docs` 通过。部署脚本已增加 120 秒健康等待、systemd/journal 诊断和 SQLite WAL/SHM 侧车清理。
 
-真实Windows安装器覆盖升级、物理Android/OEM后台及真实Desktop会话写入仍需对应设备/目标和具体授权；生产只读环境验收已通过。本地通过不能代替这些门槛。没有后台续跑承诺。
+## 仍未完成的真实门槛
 
-## 清理限制
+1. **Android Release 签名材料缺失**：未找到历史 keystore、storePassword、keyAlias、keyPassword，不能构建可覆盖旧 APK 的正式 `2.0.23/code26`，不能用新签名替代。
+2. **真实设备链路未覆盖**：未完成物理 Android/OEM 后台、息屏、电池、移动网络、真实媒体样本以及手机→服务器→Windows Desktop 真实消息写入。
+3. **Git 提交/推送未执行**：必须在上述发布门满足并完成最终复验后再提交和推送，避免把未签名候选标为正式版本。
 
-项目自带限定路径清理已成功执行。忽略目录 artifacts/audit 中仍保留原始审查临时材料；整目录递归清理被自动审批以 blocked by policy 拒绝，未进一步绕过。最终交付证据已另存，不依赖这些临时材料。
+## 下一步
 
-## 当前发布步骤
+只有在收到历史 Android Release keystore 及四个签名属性、并具备物理设备/真实 Desktop 链路时，才继续：
 
-已完成一致备份、不可变服务部署、线上只读链路验收、历史业务数据逐字段保留校验和两端公网安装包校验。GitHub Release v2.0.23包含Windows2.0.23、Android2.0.21/code24及校验值；源码与最终文档推送master，原始证据及四角色交付保存在仓库外。真实Windows安装器和物理OEM设备仍无对应设备验收，不宣称全环境通过。
+1. 构建并验证 Android Release，记录证书指纹、SHA-256 和 versionCode。
+2. 重新运行 Node/Android/Electron 最小充分质量门和服务器只读验收。
+3. 上传并完整下载校验 Windows/Android 安装包，原子切换服务器联合清单。
+4. 使用修复后的部署脚本做一次非破坏性重复部署，核对备份、健康和回滚点。
+5. 提交并推送全部修改，记录提交号和最终证据。
 
-GitHub CDN直下载复核受网络传输停滞限制，三种已验证TLS连接路径未完成下载；官方API发行状态、标签及资产摘要已核实，服务器下载站完整下载校验通过。该限制不等同于GitHub资产损坏；不继续无界重试。
+没有上述输入时，不再重复无效构建或无界重试；当前状态必须保持“待发布”，不得宣称无遗留或全链路完成。

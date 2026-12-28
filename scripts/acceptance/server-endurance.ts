@@ -23,7 +23,7 @@ try {
   await server.app.listen({ host: '127.0.0.1', port: 0 });
   const address = server.app.server.address();
   if (!address || typeof address === 'string') throw new Error('NO_ADDRESS');
-  const base = `http://127.0.0.1:${address.port}/codex-assistant/api/v3`;
+  const base = `http://127.0.0.1:${address.port}/codex-assistant/api/v4`;
   const connect = async () => {
     peer?.terminate();
     const ws = new WebSocket(base.replace('http:', 'ws:') + '/stream'); peer = ws;

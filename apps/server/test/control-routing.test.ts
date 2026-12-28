@@ -17,7 +17,7 @@ async function fixture() {
   if (!address || typeof address === 'string') throw new Error('No address');
   cleanups.push(async () => { peers.forEach(p => p.terminate()); await server.close(); await rm(dir, { recursive: true, force: true }); });
   async function connect(desktop = false) {
-    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/codex-assistant/api/v3/stream`);
+    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/codex-assistant/api/v4/stream`);
     peers.push(socket);
     const messages: any[] = [];
     socket.on('message', data => messages.push(JSON.parse(String(data))));
@@ -138,7 +138,7 @@ it('closes a backpressured subscriber and restores the latest task on reconnect'
   let closeCode: number | undefined;
   phone.socket.once('close', code => { closeCode = code; });
   const now = new Date().toISOString();
-  const response = await f.server.app.inject({ method: 'POST', url: '/codex-assistant/api/v3/events', headers: { authorization: 'Bearer control-routing-test-token' }, payload: {
+  const response = await f.server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: 'Bearer control-routing-test-token' }, payload: {
     protocolVersion: PROTOCOL_VERSION, deviceId: 'slow-test', localSequence: 1, occurredAt: now,
     trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' },
     task: { id: 'slow-thread', title: 'Slow subscriber task', status: 'running', runtimeStatus: 'active', activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: now, changedAt: now },

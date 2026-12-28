@@ -73,7 +73,6 @@ internal fun BackgroundSyncSettings(state: TaskState) {
 
 private fun taskNotificationsEnabled(context: android.content.Context): Boolean {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
     val channel =
         context
             .getSystemService(NotificationManager::class.java)

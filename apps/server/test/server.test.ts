@@ -20,7 +20,7 @@ const task = {
   changedAt: "2026-09-06T10:00:00.000Z",
 } as const;
 const event = {
-  protocolVersion: "codex-assistant.v3",
+  protocolVersion: "codex-assistant.v4",
   deviceId: "device-1",
   localSequence: 1,
   occurredAt: "2026-09-06T10:00:00.000Z",
@@ -61,7 +61,7 @@ describe("codex assistant server", () => {
         (
           await server.app.inject({
             method: "POST",
-            url: "/codex-assistant/api/v3/events",
+            url: "/codex-assistant/api/v4/events",
             headers,
             payload: event,
           })
@@ -69,14 +69,14 @@ describe("codex assistant server", () => {
       ).toMatchObject({ accepted: true, sequence: 1 });
       await server.app.inject({
         method: "GET",
-        url: `/codex-assistant/api/v3/traces/${event.trace.traceId}`,
+        url: `/codex-assistant/api/v4/traces/${event.trace.traceId}`,
         headers,
       });
       expect(
         (
           await server.app.inject({
             method: "GET",
-            url: "/codex-assistant/api/v3/tasks",
+            url: "/codex-assistant/api/v4/tasks",
             headers,
           })
         ).json(),
@@ -104,7 +104,7 @@ describe("codex assistant server", () => {
     });
     running.push(server);
     const headers = { authorization: `Bearer ${token}` };
-    const url = `/codex-assistant/api/v3/traces/${event.trace.traceId}`;
+    const url = `/codex-assistant/api/v4/traces/${event.trace.traceId}`;
     const span = {
       ...event.trace,
       name: "desktop.upload",
@@ -116,14 +116,14 @@ describe("codex assistant server", () => {
         latencyMs: "2",
         traceDropped: "3",
         phase: "response",
-        route: "/codex-assistant/api/v3/tasks?token=secret",
+        route: "/codex-assistant/api/v4/tasks?token=secret",
       },
     };
     expect(
       (
         await server.app.inject({
           method: "POST",
-          url: "/codex-assistant/api/v3/traces/spans",
+          url: "/codex-assistant/api/v4/traces/spans",
           headers,
           payload: { protocolVersion: event.protocolVersion, spans: [span] },
         })
@@ -156,7 +156,7 @@ describe("codex assistant server", () => {
       (
         await server.app.inject({
           method: "POST",
-          url: "/codex-assistant/api/v3/traces/spans",
+          url: "/codex-assistant/api/v4/traces/spans",
           headers,
           payload: {
             protocolVersion: event.protocolVersion,
@@ -169,7 +169,7 @@ describe("codex assistant server", () => {
       (
         await server.app.inject({
           method: "POST",
-          url: "/codex-assistant/api/v3/events",
+          url: "/codex-assistant/api/v4/events",
           headers: { ...headers, "content-type": "application/json" },
           payload: "{",
         })
@@ -195,7 +195,7 @@ describe("codex assistant server", () => {
       const headers = { authorization: `Bearer ${token}` };
       const response = await server.app.inject({
         method: "POST",
-        url: "/codex-assistant/api/v3/traces/spans",
+        url: "/codex-assistant/api/v4/traces/spans",
         headers,
         payload: {
           protocolVersion: event.protocolVersion,
@@ -240,14 +240,14 @@ describe("codex assistant server", () => {
     };
     await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers,
       payload: event,
     });
     const trace = (
       await server.app.inject({
         method: "GET",
-        url: `/codex-assistant/api/v3/traces/${event.trace.traceId}`,
+        url: `/codex-assistant/api/v4/traces/${event.trace.traceId}`,
         headers: { authorization: `Bearer ${token}` },
       })
     ).json();
@@ -266,7 +266,7 @@ describe("codex assistant server", () => {
     await server.app.listen({ host: "127.0.0.1", port: 0 });
     const address = server.app.server.address() as { port: number };
     const socket = new WebSocket(
-      `ws://127.0.0.1:${address.port}/codex-assistant/api/v3/stream`,
+      `ws://127.0.0.1:${address.port}/codex-assistant/api/v4/stream`,
     );
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
@@ -300,7 +300,7 @@ describe("codex assistant server", () => {
     ]) {
       const response = await server.app.inject({
         method: "POST",
-        url: "/codex-assistant/api/v3/events",
+        url: "/codex-assistant/api/v4/events",
         headers,
         payload,
       });
@@ -319,12 +319,12 @@ describe("codex assistant server", () => {
     running.push(server);
     const unauthorized = await server.app.inject({
       method: "GET",
-      url: "/codex-assistant/api/v3/tasks",
+      url: "/codex-assistant/api/v4/tasks",
     });
     expect(unauthorized.statusCode).toBe(401);
     const first = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers: { authorization: `Bearer ${token}` },
       payload: event,
     });
@@ -336,7 +336,7 @@ describe("codex assistant server", () => {
     });
     const duplicate = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers: { authorization: `Bearer ${token}` },
       payload: event,
     });
@@ -347,13 +347,13 @@ describe("codex assistant server", () => {
     });
     const snapshot = await server.app.inject({
       method: "GET",
-      url: "/codex-assistant/api/v3/tasks",
+      url: "/codex-assistant/api/v4/tasks",
       headers: { authorization: `Bearer ${token}` },
     });
     expect(snapshot.json()).toMatchObject({ cursor: 1, tasks: [task] });
     const trace = await server.app.inject({
       method: "GET",
-      url: `/codex-assistant/api/v3/traces/${event.trace.traceId}`,
+      url: `/codex-assistant/api/v4/traces/${event.trace.traceId}`,
       headers: { authorization: `Bearer ${token}` },
     });
     expect(trace.statusCode).toBe(200);
@@ -374,7 +374,7 @@ describe("codex assistant server", () => {
       [1, 2].map(() =>
         server.app.inject({
           method: "POST",
-          url: "/codex-assistant/api/v3/events",
+          url: "/codex-assistant/api/v4/events",
           headers,
           payload: event,
         }),
@@ -390,7 +390,7 @@ describe("codex assistant server", () => {
       (
         await server.app.inject({
           method: "GET",
-          url: "/codex-assistant/api/v3/tasks",
+          url: "/codex-assistant/api/v4/tasks",
           headers,
         })
       ).json().cursor,
@@ -408,7 +408,7 @@ describe("codex assistant server", () => {
     running.push(server);
     const response = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers: { authorization: `Bearer ${token}` },
       payload: { ...event, extra: true },
     });
@@ -435,25 +435,25 @@ describe("codex assistant server", () => {
     };
     const first = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/traces/spans",
+      url: "/codex-assistant/api/v4/traces/spans",
       headers: { authorization: `Bearer ${token}` },
-      payload: { protocolVersion: "codex-assistant.v3", spans: [span] },
+      payload: { protocolVersion: "codex-assistant.v4", spans: [span] },
     });
     expect(first.statusCode).toBe(200);
     expect(first.json()).toMatchObject({ accepted: true, count: 1 });
     const second = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/traces/spans",
+      url: "/codex-assistant/api/v4/traces/spans",
       headers: { authorization: `Bearer ${token}` },
-      payload: { protocolVersion: "codex-assistant.v3", spans: [span] },
+      payload: { protocolVersion: "codex-assistant.v4", spans: [span] },
     });
     expect(second.statusCode).toBe(200);
     const malformed = await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/traces/spans",
+      url: "/codex-assistant/api/v4/traces/spans",
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         spans: [{ ...span, extra: true }],
       },
     });
@@ -471,7 +471,7 @@ describe("codex assistant server", () => {
     running.push(server);
     await server.app.inject({
       method: "POST",
-      url: "/codex-assistant/api/v3/events",
+      url: "/codex-assistant/api/v4/events",
       headers: { authorization: `Bearer ${token}` },
       payload: event,
     });
@@ -480,7 +480,7 @@ describe("codex assistant server", () => {
     if (!address || typeof address === "string")
       throw new Error("server did not bind");
     const socket = new WebSocket(
-      `ws://127.0.0.1:${address.port}/codex-assistant/api/v3/stream`,
+      `ws://127.0.0.1:${address.port}/codex-assistant/api/v4/stream`,
     );
     const messages: unknown[] = [];
     socket.on("message", (value) =>
@@ -493,14 +493,14 @@ describe("codex assistant server", () => {
     socket.send(
       JSON.stringify({
         type: "auth",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         token,
       }),
     );
     socket.send(
       JSON.stringify({
         type: "subscribe",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         after: 0,
       }),
     );

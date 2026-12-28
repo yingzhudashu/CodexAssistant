@@ -32,6 +32,16 @@ contextBridge.exposeInMainWorld("codexAssistant", {
     ipcRenderer.invoke("task.detail", input) as Promise<{
       turns: unknown[];
       cursor?: string;
+      media: Array<{
+        id?: string;
+        name: string;
+        mimeType?: string;
+        byteLength?: number;
+        expiresAt?: string;
+        status: "ready" | "unavailable";
+        reason?:
+          "too_large" | "unsupported" | "source_missing" | "transfer_failed";
+      }>;
     }>,
   sendTaskMessage: (input: { threadId: string; text: string }) =>
     ipcRenderer.invoke("task.send", input) as Promise<{ status: string }>,

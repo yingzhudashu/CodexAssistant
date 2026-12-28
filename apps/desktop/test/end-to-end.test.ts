@@ -84,7 +84,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     await vi.waitFor(() => expect(controlReady).toBe(true), { timeout: 5000 });
     const messages: any[] = [];
     phone = new WebSocket(
-      `${base.replace("http:", "ws:")}/codex-assistant/api/v3/stream`,
+      `${base.replace("http:", "ws:")}/codex-assistant/api/v4/stream`,
     );
     phone.on("message", (raw) => messages.push(JSON.parse(String(raw))));
     await new Promise<void>((resolve, reject) => {
@@ -94,7 +94,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     phone.send(
       JSON.stringify({
         type: "auth",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         token,
       }),
     );
@@ -106,7 +106,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     phone.send(
       JSON.stringify({
         type: "subscribe",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         after: 0,
       }),
     );
@@ -118,7 +118,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     phone.send(
       JSON.stringify({
         type: "detail",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         requestId: "synthetic-detail",
         threadId: "synthetic-e2e",
       }),
@@ -131,7 +131,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     phone.send(
       JSON.stringify({
         type: "send",
-        protocolVersion: "codex-assistant.v3",
+        protocolVersion: "codex-assistant.v4",
         requestId: "synthetic-send",
         threadId: "synthetic-e2e",
         text: "synthetic private message",
@@ -153,7 +153,7 @@ it("round-trips collection, persistence, phone snapshot, detail, send receipt an
     expect(outbox.nextSequence).toBe(2);
     const event = messages.find((value) => value.type === "event").event;
     const response = await server.app.inject({
-      url: `/codex-assistant/api/v3/traces/${event.trace.traceId}`,
+      url: `/codex-assistant/api/v4/traces/${event.trace.traceId}`,
       headers: { authorization: `Bearer ${token}` },
     });
     expect(

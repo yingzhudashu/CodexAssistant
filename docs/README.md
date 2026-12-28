@@ -8,6 +8,7 @@
 |[前端设计](frontend-design.zh-CN.md)|逐页字段、操作、布局和恢复合同|
 |[协议](protocol.zh-CN.md)|字段、状态、消息、时间与严格校验|
 |[消息发送](desktop-message-routing.zh-CN.md)|Desktop 通道、回执语义与所有权|
+|[记录与媒体](record-management.zh-CN.md)|本机/服务器记录生命周期、恢复边界和手机媒体设计|
 |[Android 网络恢复](android-network-recovery.zh-CN.md)|连接状态机、生命周期、超时与测试|
 |[Trace](trace.zh-CN.md)|父子链路、批量上传、安全规则、查询与离线日志汇总|
 |[性能](performance.zh-CN.md)|优化设计、目标、测量口径与限制|

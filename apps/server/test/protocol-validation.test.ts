@@ -9,7 +9,7 @@ import {
 it("keeps compiled validation as strict as the schema interpreter", () => {
   const valid = {
     type: "auth",
-    protocolVersion: "codex-assistant.v3",
+    protocolVersion: "codex-assistant.v4",
     token: "synthetic-token-long-enough",
   };
   const cases = [
@@ -21,7 +21,7 @@ it("keeps compiled validation as strict as the schema interpreter", () => {
     null,
     [],
     {},
-    { type: "subscribe", protocolVersion: "codex-assistant.v3", after: -1 },
+    { type: "subscribe", protocolVersion: "codex-assistant.v4", after: -1 },
   ];
   for (const value of cases)
     expect(Boolean(parseStrict(ClientWebSocketMessageSchema, value))).toBe(

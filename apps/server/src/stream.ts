@@ -23,7 +23,7 @@ import {
 } from "@codex-assistant/protocol";
 import type { TaskDatabase } from "./database.js";
 import type { ServerTracing } from "./tracing.js";
-const API = "/codex-assistant/api/v3";
+const API = "/codex-assistant/api/v4";
 const MAX_REPLAY_EVENTS = 500;
 // 桌面端断线后按1–6秒退避重连；为当前尚未派送的手机请求留一个重连窗口。
 const WORKSTATION_RECONNECT_GRACE_MS = 7_000;
@@ -182,6 +182,16 @@ export async function registerStream(
       if (!sendSocket(socket, encoded)) subscribers.delete(socket);
     }
   };
+  const broadcastSnapshot = (): void => {
+    const encoded = JSON.stringify({
+      type: "snapshot",
+      protocolVersion: PROTOCOL_VERSION,
+      cursor: database.cursor(),
+      tasks: database.currentTasks(),
+    } satisfies ServerWebSocketMessage);
+    for (const socket of subscribers)
+      if (!sendSocket(socket, encoded)) subscribers.delete(socket);
+  };
 
   await app.register(websocket, {
     options: { maxPayload: 131_072, perMessageDeflate: false },
@@ -209,7 +219,7 @@ export async function registerStream(
               ?.protocolVersion === "string"
               ? "protocol_unsupported"
               : "validation_failed",
-            "First message must be codex-assistant.v3 auth",
+            "First message must be codex-assistant.v4 auth",
           );
         if (auth.token !== accessToken)
           return reject("auth_required", "Invalid bearer token");
@@ -462,7 +472,7 @@ export async function registerStream(
       if (!subscribe)
         return reject(
           "validation_failed",
-          "Expected codex-assistant.v3 subscribe message",
+          "Expected codex-assistant.v4 subscribe message",
         );
       subscribed = true;
       clearTimeout(handshake);
@@ -565,6 +575,7 @@ export async function registerStream(
 
   return {
     broadcast,
+    broadcastSnapshot,
     get subscriberCount() {
       return subscribers.size;
     },

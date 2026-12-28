@@ -34,7 +34,7 @@ async function fixture(withReady = true) {
   cleanup.push(async () => { await monitor.stop(); await rm(directory, { recursive: true, force: true }); });
   await monitor.start();
   state.socket.emit("message", JSON.stringify({type:"authenticated"}));
-  if (withReady) state.socket.emit("message", JSON.stringify({type:"desktop.ready", protocolVersion:"codex-assistant.v3"}));
+  if (withReady) state.socket.emit("message", JSON.stringify({type:"desktop.ready", protocolVersion:"codex-assistant.v4"}));
   return state.socket;
 }
 
@@ -87,7 +87,7 @@ it('marks the mobile relay ready only after the server accepts the Desktop contr
   expect(state.controlStatus).not.toHaveBeenCalledWith(true);
   expect(socket.sent).toContainEqual(expect.objectContaining({ type: 'role', role: 'desktop' }));
   expect(socket.sent).not.toContainEqual(expect.objectContaining({ type: 'interaction.request' }));
-  socket.emit('message', JSON.stringify({ type: 'desktop.ready', protocolVersion: 'codex-assistant.v3' }));
+  socket.emit('message', JSON.stringify({ type: 'desktop.ready', protocolVersion: 'codex-assistant.v4' }));
   expect(state.controlStatus).toHaveBeenLastCalledWith(true);
   expect(socket.sent).toContainEqual(expect.objectContaining({ type: 'interaction.request', threadId: 'thread-pending' }));
   socket.close();
@@ -125,7 +125,7 @@ it('registers the mobile relay and accepts a message while app-server initializa
     await vi.waitFor(() => expect(state.socket).toBeDefined());
     const socket = state.socket;
     socket.emit('message', JSON.stringify({ type: 'authenticated' }));
-    socket.emit('message', JSON.stringify({ type: 'desktop.ready', protocolVersion: 'codex-assistant.v3' }));
+    socket.emit('message', JSON.stringify({ type: 'desktop.ready', protocolVersion: 'codex-assistant.v4' }));
     expect(state.controlStatus).toHaveBeenLastCalledWith(true);
     socket.emit('message', JSON.stringify({ type: 'send', requestId: 'during-startup', threadId: 'thread-1', text: 'continue' }));
     await vi.waitFor(() => expect(state.hostSend).toHaveBeenCalledWith('thread-1', 'continue'));

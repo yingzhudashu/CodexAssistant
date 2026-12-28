@@ -10,7 +10,7 @@ it("reuses an immutable snapshot until a new business transaction commits, and p
   const path = join(directory, "state.sqlite");
   let database = new TaskDatabase(path);
   const event: IngestEvent = {
-    protocolVersion: "codex-assistant.v3",
+    protocolVersion: "codex-assistant.v4",
     deviceId: "synthetic",
     localSequence: 1,
     occurredAt: "2026-10-23T00:00:00.000Z",

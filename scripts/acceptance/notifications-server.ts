@@ -15,8 +15,8 @@ async function update(status: string) {
   if (!['running', 'completed', 'needs_action', 'failed'].includes(status)) throw new Error('Invalid synthetic status');
   const occurredAt = new Date().toISOString();
   const traceId = randomBytes(16).toString('hex');
-  const response = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v3/events', headers: { authorization: `Bearer ${token}` }, payload: {
-    protocolVersion: 'codex-assistant.v3', deviceId: 'notifications-acceptance', localSequence: ++sequence, occurredAt,
+  const response = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: {
+    protocolVersion: 'codex-assistant.v4', deviceId: 'notifications-acceptance', localSequence: ++sequence, occurredAt,
     trace: { traceId, spanId: randomBytes(8).toString('hex') },
     task: { id: 'notification-test', title: '通知即时验收', status, runtimeStatus: status === 'running' ? 'active' : 'idle', activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: occurredAt, changedAt: occurredAt },
   } });
@@ -36,7 +36,7 @@ server.app.get('/acceptance/metrics', async () => ({ sequence, snapshots, active
 server.app.get('/acceptance/latency', async () => {
   const spans = [];
   for (const traceId of traces) {
-    const response = await server.app.inject({ method: 'GET', url: `/codex-assistant/api/v3/traces/${traceId}`, headers: { authorization: `Bearer ${token}` } });
+    const response = await server.app.inject({ method: 'GET', url: `/codex-assistant/api/v4/traces/${traceId}`, headers: { authorization: `Bearer ${token}` } });
     if (response.statusCode === 200) spans.push(...response.json().spans.filter((span: { name: string }) => span.name === 'android.sync.notification_delivery'));
   }
   return { count: spans.length, latencyMs: spans.map(span => Number(span.attributes?.latencyMs)) };

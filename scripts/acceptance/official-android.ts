@@ -19,7 +19,7 @@ let ws: WebSocket;
 const send = (value: unknown) => ws.send(JSON.stringify(value));
 async function publish(status: string) {
   const now = new Date().toISOString();
-  await relay.app.inject({ method: 'POST', url: '/codex-assistant/api/v3/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v3', deviceId: 'official-acceptance', localSequence: ++sequence, occurredAt: now, trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: sequence.toString(16).padStart(16,'0') }, task: { id: threadId, title: '官方 Codex 选项验收', status, runtimeStatus: status === 'running' ? 'active' : 'idle', activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: now, changedAt: now } } });
+  await relay.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v4', deviceId: 'official-acceptance', localSequence: ++sequence, occurredAt: now, trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: sequence.toString(16).padStart(16,'0') }, task: { id: threadId, title: '官方 Codex 选项验收', status, runtimeStatus: status === 'running' ? 'active' : 'idle', activeFlags: [], freshness: 'fresh', source: 'thread', plan: [], updatedAt: now, changedAt: now } } });
 }
 const codex = new CodexAppServer({
   onRequest: rpc => {
@@ -47,17 +47,17 @@ relay.app.post('/acceptance/start', async () => {
   await persist(); return { started: true };
 });
 await relay.app.listen({ host: '127.0.0.1', port: 33241 });
-ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v3/stream');
-ws.on('open', () => send({ type: 'auth', protocolVersion: 'codex-assistant.v3', token }));
+ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v4/stream');
+ws.on('open', () => send({ type: 'auth', protocolVersion: 'codex-assistant.v4', token }));
 ws.on('message', async raw => {
   const m = JSON.parse(String(raw));
-  if (m.type === 'authenticated') { send({ type: 'subscribe', protocolVersion: 'codex-assistant.v3', after: 0 }); send({ type: 'role', protocolVersion: 'codex-assistant.v3', role: 'desktop' }); }
+  if (m.type === 'authenticated') { send({ type: 'subscribe', protocolVersion: 'codex-assistant.v4', after: 0 }); send({ type: 'role', protocolVersion: 'codex-assistant.v4', role: 'desktop' }); }
   if (m.type === 'interaction.submit' && pending && m.requestId === pending.request.requestId && m.threadId === threadId) {
     try {
       report.androidAnswerReceived = true;
       const response = interactionResponse(pending, m.value);
       codex.respond(pending.rpc.id, response.result); report.responseWritten = true;
-      send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v3', requestId: m.requestId, threadId, status: response.cancel ? 'cancelled' : 'submitted' }); pending = undefined; await persist();
+      send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId, status: response.cancel ? 'cancelled' : 'submitted' }); pending = undefined; await persist();
     } catch { report.error = 'INVALID_ANSWER'; await persist(); }
   }
 });

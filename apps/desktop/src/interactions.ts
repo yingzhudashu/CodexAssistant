@@ -39,7 +39,7 @@ export function createInteraction(
     -readonly [K in keyof InteractionRequest]: InteractionRequest[K];
   } = {
     type: "interaction.request",
-    protocolVersion: "codex-assistant.v3",
+    protocolVersion: "codex-assistant.v4",
     requestId: randomUUID(),
     threadId: p.threadId,
     kind: "unsupported",

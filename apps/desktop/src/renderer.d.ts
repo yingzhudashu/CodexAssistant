@@ -19,10 +19,20 @@ declare global {
         ready: boolean;
         desktopControlConnected: boolean;
       }>;
-      getTaskDetail(input: {
-        threadId: string;
+      getTaskDetail(input: { threadId: string; cursor?: string }): Promise<{
+        turns: unknown[];
         cursor?: string;
-      }): Promise<{ turns: unknown[]; cursor?: string }>;
+        media: Array<{
+          id?: string;
+          name: string;
+          mimeType?: string;
+          byteLength?: number;
+          expiresAt?: string;
+          status: "ready" | "unavailable";
+          reason?:
+            "too_large" | "unsupported" | "source_missing" | "transfer_failed";
+        }>;
+      }>;
       sendTaskMessage(input: {
         threadId: string;
         text: string;

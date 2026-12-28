@@ -2,6 +2,7 @@ package site.codexassistant
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +54,11 @@ class CodexViewModel(private val coordinator: SyncCoordinator) : ViewModel() {
                         results = old.results,
                         loadingDetails = old.loadingDetails,
                         detailErrors = old.detailErrors,
+                        serverArchive = old.serverArchive,
+                        serverArchiveCursor = old.serverArchiveCursor,
+                        serverArchiveLoaded = old.serverArchiveLoaded,
+                        recordLoading = old.recordLoading,
+                        recordError = old.recordError,
                         submittingInteractions =
                             old.submittingInteractions -
                                 incoming.interactionResults
@@ -76,7 +82,20 @@ class CodexViewModel(private val coordinator: SyncCoordinator) : ViewModel() {
                         }
                         next =
                             next.copy(
-                                details = next.details + (thread to detail.copy(turns = unique)),
+                                details =
+                                    next.details +
+                                        (thread to
+                                            detail.copy(
+                                                turns = unique,
+                                                media =
+                                                    if (pending.second)
+                                                        (old.details[thread]?.media.orEmpty() +
+                                                                detail.media)
+                                                            .distinctBy {
+                                                                it.id ?: "${it.status}:${it.name}"
+                                                            }
+                                                    else detail.media,
+                                            )),
                                 loadingDetails = next.loadingDetails - thread,
                             )
                         detailRequests.remove(thread)
@@ -272,4 +291,150 @@ class CodexViewModel(private val coordinator: SyncCoordinator) : ViewModel() {
             _state.value = _state.value.copy(isRefreshing = false, refreshError = "连接不可用，请稍后重试")
         }
     }
+
+    fun loadServerArchive(reset: Boolean = false) {
+        val before = if (reset) null else _state.value.serverArchiveCursor
+        if (
+            _state.value.recordLoading ||
+                (!reset && before == null && _state.value.serverArchiveLoaded)
+        )
+            return
+        _state.value = _state.value.copy(recordLoading = true, recordError = null)
+        viewModelScope.launch {
+            try {
+                val page = coordinator.loadServerArchive(before)
+                val records =
+                    if (before == null) page.records else _state.value.serverArchive + page.records
+                _state.value =
+                    _state.value.copy(
+                        serverArchive = records.distinctBy { it.id },
+                        serverArchiveCursor = page.nextCursor,
+                        serverArchiveLoaded = true,
+                        recordLoading = false,
+                        recordError = null,
+                    )
+            } catch (error: Exception) {
+                _state.value =
+                    _state.value.copy(
+                        recordLoading = false,
+                        recordError = error.message ?: "读取服务器回收站失败",
+                    )
+            }
+        }
+    }
+
+    fun deleteLocalRecord(taskId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                coordinator.localDelete(taskId)
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(localRecordError = error.message ?: "删除手机记录失败")
+            }
+        }
+    }
+
+    fun clearLocalRecords() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                coordinator.localClear()
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(localRecordError = error.message ?: "清空手机记录失败")
+            }
+        }
+    }
+
+    fun restoreLocalRecord(archiveId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (!coordinator.localRestore(archiveId))
+                    _state.value = _state.value.copy(localRecordError = "记录已超过恢复期限")
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(localRecordError = error.message ?: "恢复手机记录失败")
+            }
+        }
+    }
+
+    fun clearLocalArchive() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                coordinator.localClearArchive()
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(localRecordError = error.message ?: "清空手机回收站失败")
+            }
+        }
+    }
+
+    fun deleteServerRecord(taskId: String) {
+        viewModelScope.launch {
+            try {
+                val deleted = coordinator.deleteServerRecord(taskId)
+                _state.value =
+                    _state.value.copy(
+                        tasks =
+                            if (deleted > 0) _state.value.tasks.filterNot { it.id == taskId }
+                            else _state.value.tasks,
+                        recordError = null,
+                        serverArchiveLoaded = false,
+                    )
+                loadServerArchive(reset = true)
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(recordError = error.message ?: "删除服务器记录失败")
+            }
+        }
+    }
+
+    fun clearServerRecords() {
+        viewModelScope.launch {
+            try {
+                val deleted = coordinator.clearServerRecords()
+                _state.value =
+                    _state.value.copy(
+                        tasks = if (deleted > 0) emptyList() else _state.value.tasks,
+                        recordError = null,
+                        serverArchiveLoaded = false,
+                    )
+                loadServerArchive(reset = true)
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(recordError = error.message ?: "清空服务器记录失败")
+            }
+        }
+    }
+
+    fun restoreServerRecord(archiveId: Long) {
+        viewModelScope.launch {
+            try {
+                val restored = coordinator.restoreServerRecord(archiveId)
+                _state.value =
+                    _state.value.copy(
+                        tasks =
+                            (_state.value.tasks.filterNot { it.id == restored.id } + restored)
+                                .sortedByDescending { it.updatedAt },
+                        serverArchive = _state.value.serverArchive.filterNot { it.id == archiveId },
+                        recordError = null,
+                    )
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(recordError = error.message ?: "恢复服务器记录失败")
+            }
+        }
+    }
+
+    fun clearServerArchive() {
+        viewModelScope.launch {
+            try {
+                coordinator.clearServerArchive()
+                _state.value =
+                    _state.value.copy(
+                        serverArchive = emptyList(),
+                        serverArchiveCursor = null,
+                        recordError = null,
+                    )
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(recordError = error.message ?: "清空服务器回收站失败")
+            }
+        }
+    }
+
+    suspend fun downloadMedia(media: MediaAttachment): ByteArray = coordinator.downloadMedia(media)
+
+    suspend fun saveMedia(media: MediaAttachment): java.io.File = coordinator.saveMedia(media)
 }
