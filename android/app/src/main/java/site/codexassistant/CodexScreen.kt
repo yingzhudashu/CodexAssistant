@@ -690,7 +690,7 @@ private fun TaskDetail(
                     ) {
                         if (task.id in state.sending) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("正在发送")
+                            Text("正在发送到工作站")
                         } else {
                             Text("发送消息")
                         }
@@ -699,12 +699,7 @@ private fun TaskDetail(
                 result?.let {
                     item {
                         Text(
-                            it.error
-                                ?: mapOf(
-                                    "started" to "Codex Desktop 已接受消息，可继续发送；进展请查看回合摘要",
-                                    "failed" to "发送未确认",
-                                )[it.status]
-                                ?: it.status,
+                            sendReceiptLabel(it.status, it.error),
                             color =
                                 if (it.status == "failed") MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,

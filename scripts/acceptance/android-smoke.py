@@ -5,6 +5,7 @@ import uiautomator2 as u2
 out = pathlib.Path(__file__).resolve().parents[2] / 'artifacts/acceptance'
 out.mkdir(parents=True, exist_ok=True)
 SERIAL = os.environ.get('ANDROID_SERIAL')
+PACKAGE = 'site.codexassistant.debug'
 if not SERIAL:
     raise RuntimeError('Set ANDROID_SERIAL to the dedicated acceptance emulator.')
 d = u2.connect(SERIAL)
@@ -84,11 +85,14 @@ def configure_connection():
     assert d(text='任务工作台').wait(timeout=15)
 try:
     dismiss_system_dialog()
+    if d.app_current()['package'] != PACKAGE:
+        d.app_start(PACKAGE)
     for _ in range(20):
-        if d.app_current()['package'] == 'site.codexassistant':
+        if d.app_current()['package'] == PACKAGE:
             break
         time.sleep(.5)
-    assert d.app_current()['package'] == 'site.codexassistant'
+    dismiss_system_dialog()
+    assert d.app_current()['package'] == PACKAGE
     configure_connection()
     # 服务首次同步后显示合成任务；点击任务卡进入详情页。
     contains('移动端验收任务')
@@ -98,7 +102,7 @@ try:
     fields = d(className='android.widget.EditText')
     assert fields.exists, 'interaction form field'
     d(className='android.widget.EditText', instance=0).set_text('synthetic UI acceptance')
-    if d.info.get('currentPackageName') != 'site.codexassistant': raise AssertionError('wrong application')
+    if d.info.get('currentPackageName') != PACKAGE: raise AssertionError('wrong application')
     # Back 在 IME 未显示时会按页面返回关闭详情；只在系统确实显示 IME 时收起键盘。
     ime = d.shell('dumpsys input_method').output
     if 'mInputShown=true' in ime or 'mShowRequested=true' in ime:
@@ -113,6 +117,11 @@ try:
     report['detail'] = True
     scroll_to('验收图片.png')
     assert d(text='image/png · 70 B').exists, 'inline media metadata'
+    contains('按需加载；点击预览或打开后才会读取附件。')
+    assert d(text='加载图片预览').wait(timeout=5), 'image must wait for explicit user action'
+    assert not d(description='验收图片.png').exists, 'image must not download before user action'
+    report['mediaDeferredUntilTap'] = True
+    click('加载图片预览')
     assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'
     assert not d(text='其他附件').exists, 'attached media must not be repeated in the shelf'
     d.screenshot(str(out/'android-media.png'))
@@ -134,7 +143,7 @@ try:
     send_button = d(text='发送消息')[2]
     assert send_button.exists, 'message send action'
     send_button.click()
-    scroll_to('Codex Desktop 已接受消息')
+    scroll_to('工作站已接受消息')
     assert d(className='android.widget.EditText')[-1].get_text() == ''
     report['sendAccepted'] = True
     d(className='android.widget.EditText')[-1].set_text('retained-draft')

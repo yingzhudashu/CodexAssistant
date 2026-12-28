@@ -75,15 +75,23 @@ function mediaReason(media) {
   );
 }
 
+function formatBytes(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return "大小未知";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
 function renderMedia(media, source, loading = false) {
   const name = escContent(media?.name || "附件");
   if (media?.status !== "ready" || !media?.id)
     return `<div class="media-unavailable"><strong>${name}</strong><span>${escContent(mediaReason(media))}</span></div>`;
   if (!source)
-    return `<button class="media-load" data-media-id="${escContent(media.id)}" ${loading ? 'disabled aria-busy="true"' : ""}><span class="media-kind">${mediaKind(media)}</span><strong>${name}</strong><small>${loading ? "正在读取内容…" : `点击加载预览 · ${escContent(media.mimeType || "附件")}`}</small></button>`;
+    return `<button class="media-load" data-media-id="${escContent(media.id)}" aria-label="加载附件 ${name}" ${loading ? 'disabled aria-busy="true"' : ""}><span class="media-kind">${mediaKind(media)}</span><strong>${name}</strong><small>${loading ? "正在读取内容…" : `点击加载预览 · ${escContent(media.mimeType || "附件")} · ${formatBytes(media.byteLength)}`}</small></button>`;
   const kind = mediaKind(media);
   if (kind === "image")
-    return `<figure class="media-figure"><img loading="lazy" src="${escContent(source)}" alt="${name}"><figcaption>${name}</figcaption></figure>`;
+    return `<figure class="media-figure"><img loading="lazy" src="${escContent(source)}" alt="${name}"><figcaption>${name} · ${formatBytes(media.byteLength)}</figcaption></figure>`;
   if (kind === "video")
     return `<figure class="media-figure"><video controls preload="metadata" src="${escContent(source)}"></video><figcaption>${name}</figcaption></figure>`;
   if (kind === "audio")

@@ -14,7 +14,7 @@ android {
     namespace = "site.codexassistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 27; versionName = "2.0.24"
+        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 28; versionName = "2.0.25"
     }
     signingConfigs {
         create("release") {
@@ -27,7 +27,12 @@ android {
         }
     }
     buildTypes {
-        getByName("debug") { buildConfigField("String", "CODEX_BASE_URL", "\"http://127.0.0.1:3240\""); manifestPlaceholders["usesCleartextTraffic"] = true }
+        getByName("debug") {
+            // 与正式包使用独立应用数据，可在同一设备并装验收而不覆盖正式版。
+            applicationIdSuffix = ".debug"
+            buildConfigField("String", "CODEX_BASE_URL", "\"http://127.0.0.1:3240\"")
+            manifestPlaceholders["usesCleartextTraffic"] = true
+        }
         getByName("release") {
             isMinifyEnabled = true
             // 正式版首次启动由用户填写地址，不将私人服务器编入安装包。

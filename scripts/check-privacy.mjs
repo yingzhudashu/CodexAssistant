@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 // 检查即将提交的索引；命中只输出位置和规则，避免审计日志再次泄漏。
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split(String.fromCharCode(0)).filter(Boolean);
 const publicHosts = new Set([
-  'github.com', 'developer.android.google.cn', 'schemas.android.com', 'www.w3.org',
+  'github.com', 'developer.android.com', 'developer.android.google.cn', 'schemas.android.com', 'www.w3.org',
   'registry.npmjs.org', 'registry.npmmirror.com', 'services.gradle.org',
   'dotenvx.com', 'feross.org', 'opencollective.com', 'paulmillr.com',
   'tidelift.com', 'www.npmjs.com', 'www.patreon.com',

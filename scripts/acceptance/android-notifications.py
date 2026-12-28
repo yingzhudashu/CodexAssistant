@@ -9,7 +9,7 @@ import urllib.request
 
 ADB = str(pathlib.Path(os.environ['LOCALAPPDATA']) / 'Android/Sdk/platform-tools/adb.exe')
 SERIAL = os.environ['ANDROID_SERIAL']
-PACKAGE = 'site.codexassistant'
+PACKAGE = 'site.codexassistant.debug'
 BASE = 'http://127.0.0.1:33241'
 OUT = pathlib.Path(__file__).resolve().parents[2] / 'artifacts/acceptance/android-notifications.json'
 LABELS = {'running': '进行中', 'completed': '已完成', 'needs_action': '待确认', 'failed': '失败'}

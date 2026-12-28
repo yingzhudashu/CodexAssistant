@@ -37,6 +37,19 @@ class ClientRegressionTest {
     }
 
     @Test
+    fun sendReceiptSeparatesWorkstationAcceptanceFromTaskCompletionAndPreservesUncertainDrafts() {
+        assertEquals(
+            "工作站已接受消息；这不代表任务完成。任务进展请查看回合摘要。",
+            sendReceiptLabel("started", null),
+        )
+        val failed = sendReceiptLabel("failed", "连接已中断")
+        assertTrue(failed.contains("连接已中断"))
+        assertTrue(failed.contains("草稿已保留"))
+        assertTrue(failed.contains("刷新回合摘要核实"))
+        assertEquals("unknown", sendReceiptLabel("unknown", null))
+    }
+
+    @Test
     fun taskTimesConvertTheInstantToDeviceTimezoneIncludingDateAndOffset() {
         val china = java.time.ZoneId.of("Asia/Shanghai")
         assertEquals("2026-09-09 00:30:00 +08:00", formatTime("2026-09-08T16:30:00.000Z", china))

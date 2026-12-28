@@ -2,7 +2,7 @@
 
 ## 结论
 
-截至 2026-12-28，本工作副本的功能代码、文档、自动化测试、服务端 schema7、本机 Windows 安装和 Android Release 包已完成复核。Node 全量测试、Android 单测/Debug/Release 构建/lint、Electron renderer、媒体内联、性能短测、Trace/记录生命周期和服务器只读健康检查均有新证据。服务器已发布 Windows `2.0.26` 与 Android `2.0.24/code27`；Android Release 使用历史签名材料，证书指纹与旧版一致。专用 Android 模拟器已完成连接、交互、摘要、图片内联、消息发送和草稿保留验收。物理 Android/OEM、息屏/电池/移动网络及真实设备控制链路仍需设备条件，不能把模拟器结果写成真机验收。
+截至 2026-12-28，本工作副本的功能代码、文档、自动化测试、服务端 schema7、本机 Windows 安装和 Android Release 包已完成复核。Node 全量测试、Android 单测/Debug/Release 构建/lint、Electron renderer、媒体内联、性能短测、Trace/记录生命周期和服务器只读健康检查均有新证据。服务器已发布 Windows `2.0.27` 与 Android `2.0.25/code28`；Android Release 使用历史签名材料，证书指纹与旧版一致。专用 Android 模拟器已完成连接、交互、摘要、媒体按需预览、消息发送和草稿保留验收。物理 Android/OEM、息屏/电池/移动网络及真实设备控制链路仍需设备条件，不能把模拟器结果写成真机验收。
 
 本页只记录可复核事实。合成服务、模拟器和本机性能不等同于生产 SLA；指定的“测试会话”验收只证明本机 Codex app-tools 写入，不代替手机链路。
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | 协议 | `codex-assistant.v4` | 严格版本切换，旧 v3 请求按设计返回 404 |
 | 服务端 | SQLite schema `7` | schema6→7 一次性历史整理、活动记录 30 天保留、归档 30 天恢复窗口 |
-| Windows | `2.0.26` | 安装器已构建并覆盖安装到本机，服务器下载站已发布，载荷/大小/缓存核对通过 |
-| Android | `2.0.24` / `versionCode=27` | Release 构建、`apksigner` 证书核对、服务器发布与公网完整下载校验通过；专用模拟器验收通过 |
+| Windows | `2.0.27` | 安装器已构建并覆盖安装到本机，服务器下载站已发布，载荷/大小/缓存核对通过 |
+| Android | `2.0.25` / `versionCode=28` | Release 构建、`apksigner` 证书核对、服务器发布与公网完整下载校验通过；AVD 中从 `2.0.24/code27` 原位升级并保留应用数据 |
 
 ## 功能验收矩阵
 
@@ -23,7 +23,7 @@
 | 本地/服务器记录 | Android 本地记录与服务器记录独立；各自支持删除、清空、回收站恢复和永久清空 | Android 交互测试、服务器 API/数据库测试 |
 | 服务器保留 | 活动任务按接收时间保留 30 天；删除内容进入独立归档，30 天内可恢复，过期清理正文 | schema6→7 隔离迁移、归档期限与删除抑制测试 |
 | 快照同步 | 服务器删除/恢复后向在线客户端推送完整快照；Android 正确移除或恢复记录 | 服务器快照回归与 Android 网络恢复测试 |
-| 媒体 | 工作站小附件中继：单项 8 MiB、详情 24 MiB；图片在 Android 内联预览，其它媒体交系统应用打开 | Node/Android 媒体 API 与客户端测试 |
+| 媒体 | 工作站小附件中继：单项 8 MiB、详情 24 MiB；桌面和 Android 先显示附件元信息，用户点按后才读取媒体；图片内联预览、视频/音频原生播放，其它文件交系统应用打开 | Electron smoke 与专用 AVD UI smoke 均验证点击前不加载、点击后预览；Android 客户端测试 |
 | Trace | 父子链、失败分类、上传/导出失败计数、严格批次确认和离线历史摘要 | Trace 单测、服务器健康指标与离线分析结果 |
 
 ## 本地质量门
@@ -36,15 +36,15 @@
 | `npm test` | 28 个文件、108 项通过 |
 | `npm run check:format` | 通过 |
 | `npm run check:docs` | 16 个 Markdown；链接、版本、协议、schema 一致 |
-| `npm run check:privacy` | 210 个索引文件通过；二进制和未知秘密格式仍需人工复核 |
+| `npm run check:privacy` | 通过；检查当前工作树的 231 个受跟踪文件。二进制资产和未知秘密格式仍需人工复核 |
 | `npm run check:design` | 通过 |
 | `python docs/frontend-design/validate.py` | 13 屏、31 动作、59 图，issues=[] |
 | `npm audit --omit=dev` | 0 项漏洞 |
 | `npm audit` | 0 项漏洞 |
-| `npm run test:ui` | 通过，`errors=[]`，1000 条列表刷新约 90 ms；媒体 Blob 预览与关闭清理通过 |
-| `electron-builder --win nsis` | `2.0.26` 构建通过，明确未签名；SHA-256 `be19c81b997a8514caaca37d406da5ef0e4795f559361ac218ccabad01f651c4` |
-| Android Gradle 质量门 | Kotlin 格式、39 项单测、Debug APK、lint 均通过；lint 0 error、2 warning |
-| Android Release | `2.0.24` / `versionCode=27`，APK v2 签名；SHA-256 `2269b19b38de692695820948fd34fa3bfbff211c03c430f6f8888506f92d69e5`；历史证书 SHA-256 `70583e1c9f036ded3d63227b1b354218a0bb47d9fb6cbc3f88841078dad45cda` |
+| `npm run test:ui` | 通过，`errors=[]`；搜索命中高亮/空结果、发送接受/失败草稿保留、附件点按加载/预览/清理均通过；1000 条列表刷新 `92.30 ms`（不是输入延迟或真实设备指标） |
+| `electron-builder --win nsis` | `2.0.27` 构建通过，明确未签名；SHA-256 `557d2f78dc350f2942cde063f77a173f0d36d8411fd483db6ef5ebb5ff6fdc4b` |
+| Android Gradle 质量门 | Kotlin 格式、40 项单测（0 失败）、Debug APK、lint 均通过；本轮 Release APK 也通过构建与签名校验 |
+| Android Release | `2.0.25` / `versionCode=28`，APK v2 签名；SHA-256 `8089f9dc93824f83a139737f0e4c0e1dfb06a4103b73a59fbe538a0a44e5d1d9`；历史证书 SHA-256 `70583e1c9f036ded3d63227b1b354218a0bb47d9fb6cbc3f88841078dad45cda` |
 
 ## 性能与稳定性
 
@@ -60,10 +60,11 @@
 
 - 生产 SQLite 一致备份已完成，备份 `integrity=ok`；schema6→7 副本迁移演练通过，未直接用空库替换原库。
 - 当前服务器 `systemd` 服务为 `active`，回环和公网 `/codex-assistant/health` 均返回 `codex-assistant.v4`。
-- 服务器联合下载清单已原子切换到 Windows `2.0.26` 与 Android `2.0.24/code27`；公网完整下载、大小、缓存和 SHA-256 校验均通过，Android 没有使用替代签名包。
-- 当前线上指标（2026-12-28 14:14 UTC 复核）：活动任务 `83`、期内归档 `0`、事件 `344,933`、Trace span `100,010`、`traceFailedExports=0`、`traceUploadFailures=0`；systemd `active`、`NRestarts=0`。
+- 服务器联合下载清单已原子切换到 Windows `2.0.27` 与 Android `2.0.25/code28`；公网完整下载、大小、缓存和 SHA-256 校验均通过，Android 没有使用替代签名包。
+- 当前线上指标（2026-12-28 17:32 UTC 复核）：活动任务 `82`、期内归档 `1`、事件 `344,408`、Trace span `100,011`、游标 `656,967`、`traceFailedExports=0`、`traceUploadFailures=0`；systemd `active`、`NRestarts=0`。
 - 当前数据库 schema=`7`，表集合为 `devices`、`record_archive`、`record_archive_events`、`record_suppressions`、`task_events`、`tasks`、`trace_spans`，`integrity_check=ok`。
-- 部署脚本现在会在切换前备份主库/WAL/SHM，先做离线迁移演练；健康检查最多等待 120 秒，失败时输出 systemd/journal，并清理 SQLite 主文件及 WAL/SHM 侧车。
+- 本次生产 release 为 `20261228172149-b0768bbaaebc`，备份已建立；切换前 SQLite 快照 `integrity=ok/schema=7`。部署后公网只读验收的 health、认证、任务快照、Trace、参数校验和 WebSocket 订阅释放均通过，业务事件写入数为 `0`。
+- 部署脚本在切换前备份主库/WAL/SHM并做离线迁移演练；健康检查最多等待 120 秒，失败时输出 systemd/journal，并清理 SQLite 主文件及 WAL/SHM 侧车。
 
 ## 发布与剩余门槛
 
@@ -75,11 +76,19 @@
 | 服务器服务 | 已部署候选并健康 | 后续部署脚本可重复执行；保留不可变 release 和备份用于回滚 |
 | 物理设备 | 当前环境未提供可用设备 | 需要真实 Android/OEM、息屏/电池/移动网络和真实媒体样本；不能伪造为已验收 |
 | 手机→Desktop真实链路 | 未覆盖 | 需要手机端、反代、在线 Desktop 和明确测试会话同时在线；不自动重发 |
-| Git 提交/推送 | 待本轮最终提交 | 代码、文档、验收脚本和发布记录已完成本地复核；提交前需再检查最终 diff |
+| Git 本地仓库 | 已提交 | 31 个文件、254 行新增/92 行删除；工作树干净，未进行远程仓库推送 |
 
 ## 资源清理与文档核对
 
 本轮已清理确认无用途的审计 JSON 和部署迁移测试 SQLite 侧车；保留最终验收材料、安装包、数据库备份和回滚证据。README、架构、协议、Trace、性能、运维、发布、记录管理和前端设计文档已按当前源码重新核对；`check:docs` 会阻止版本、协议、schema 或发布状态漂移。
+
+## 2026-12-28 前端体验增量验收
+
+- 桌面端新增搜索结果数量、空结果原因和标题/项目/状态的安全文本高亮；附件预览显示类型/大小并保留点按加载。Electron smoke 的 `searchResults`、`mediaDeferredUntilTap`、`mediaPreview`、`mediaCleanup` 均为 `true`，消息回执/超时草稿保护及 1000 项渲染也通过。
+- Android 媒体卡片改为先显示名称、类型、大小，点按后才下载图片/视频/音频；发送回执区分工作站接受与任务完成，未确认时提示保留草稿并先核实摘要。40 项 Android 单测、Kotlin 格式、Debug 构建、lint 和 Release 签名构建通过。
+- Android 全链路模拟器验收现已通过：隔离 Debug 包 `site.codexassistant.debug` 验证交互、摘要、点按前未下载、点按后图片预览、消息发送和草稿保留，`completed=true`。Debug 包已卸载、ADB 反向端口与合成服务已关闭。已将签名 Release APK 从 `2.0.24/code27` 原位升级到 `2.0.25/code28` 并验证版本，未卸载或清除应用数据；该 AVD 先前保存的合成连接配置仍离线，未注入生产凭据或发送生产消息。
+- `npm run check:privacy` 检查 231 个受跟踪文件通过。生产服务已部署 release `20261228172149-b0768bbaaebc`，Windows/Android 新包已发布并完成公网完整下载及 SHA-256 验证；本机桌面安装从 `2.0.26` 覆盖更新至 `2.0.27`，退出码为 0。
+- 测试生成的旧临时签名 APK 与 manifest 仍在 `%TEMP%\codexassistant-frontend-acceptance`；执行环境此前拒绝删除命令，尚待按可用权限清理。本轮没有“100 倍”量化依据，也未声称物理设备/OEM 测试已完成。
 
 ## 复现入口
 

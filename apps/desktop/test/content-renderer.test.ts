@@ -36,6 +36,8 @@ it("renders readable turn text and safe inline media controls for supported cont
   expect(html).toContain("<p>**结论**</p>");
   expect(html).toContain(`data-media-id="${media.id}"`);
   expect(html).toContain("参考图.png");
+  expect(html).toContain("3 B");
+  expect(html).toContain('aria-label="加载附件 参考图.png"');
 });
 
 it("renders downloaded media using a native image preview", async () => {

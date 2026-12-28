@@ -24,7 +24,7 @@ Node测试包含真实本地HTTP/SQLite/WS与Monitor的完整往返，只有官�
 
 ## Android模拟器
 
-先构建Debug APK。启动独立AVD并设置`ANDROID_SERIAL`为本次设备序列号；所有ADB命令必须带该序列号。脚本不猜测设备名，不会默认操作已连接设备。端口33241供ui-server、network-recovery-server、official-android互斥使用。
+先构建Debug APK（包名 `site.codexassistant.debug`，与正式包隔离应用数据，可安全并装）。启动独立AVD并设置`ANDROID_SERIAL`为本次设备序列号；所有ADB命令必须带该序列号。脚本不猜测设备名，不会默认操作已连接设备。端口33241供ui-server、network-recovery-server、official-android互斥使用。
 
 ```powershell
 python -m venv "$env:TEMP\codexassistant-acceptance-venv"

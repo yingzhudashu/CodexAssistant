@@ -47,6 +47,8 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
     var error by remember(media.id) { mutableStateOf<String?>(null) }
     var cachedFile by remember(media.id) { mutableStateOf<java.io.File?>(null) }
     var retry by remember(media.id) { mutableIntStateOf(0) }
+    // 详情页可能含多个大附件；只在用户点预览后触发网络读取。
+    var requested by remember(media.id, media.status) { mutableStateOf(false) }
     val mimeType = media.mimeType.orEmpty()
 
     fun openWithSystemApp() {
@@ -76,8 +78,8 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
         }
     }
 
-    LaunchedEffect(media.id, media.status, mimeType, retry) {
-        if (media.status != "ready") return@LaunchedEffect
+    LaunchedEffect(media.id, media.status, mimeType, retry, requested) {
+        if (media.status != "ready" || !requested) return@LaunchedEffect
         loading = true
         error = null
         try {
@@ -110,6 +112,13 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (media.status == "ready") {
+                Text(
+                    "按需加载；点击预览或打开后才会读取附件。",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (mimeType.startsWith("image/") && media.status == "ready") {
                 when {
                     bitmap != null ->
@@ -119,6 +128,10 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                             contentScale = ContentScale.Fit,
                         )
+                    !requested ->
+                        OutlinedButton(onClick = { requested = true }) {
+                            Text("加载图片预览")
+                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(
@@ -132,6 +145,10 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             } else if (media.status == "ready" && mimeType.startsWith("video/")) {
                 when {
                     cachedFile != null -> VideoPreview(context, cachedFile!!, ::openWithSystemApp)
+                    !requested ->
+                        OutlinedButton(onClick = { requested = true }) {
+                            Text("加载视频预览")
+                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(
@@ -154,6 +171,10 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                             ),
                             ::openWithSystemApp,
                         )
+                    !requested ->
+                        OutlinedButton(onClick = { requested = true }) {
+                            Text("加载音频预览")
+                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(

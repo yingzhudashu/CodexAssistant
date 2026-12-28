@@ -32,9 +32,9 @@ Android 更新需要原 release keystore；Windows 构建默认未签名，不�
 
 ## 当前依赖审计
 
-历史结果：2026-10-23 的锁文件通过官方npm安全审计，生产与开发依赖报告漏洞均为0；此结论只代表当时已知公告。
+历史结果：2026-10-23 的锁文件通过官方 npm 安全审计，生产与开发依赖报告漏洞均为 0；此结论只代表当时已知公告。
 
-2026-12-28 当前工作副本复核后，直接依赖更新为 Electron 44.13.3、electron-builder 26.18.1、ws 8.23.4、semver 7.8.6；`npm audit --omit=dev --registry=https://registry.npmjs.org` 报告生产依赖0项。全依赖审计报告8项（7项中危、1项高危），均在electron-builder构建依赖树，涉及minimatch、semver和tar。npm给出的自动修复会降级electron-builder至25.1.0；当前未采用该降级，也未强制覆盖传递依赖主版本，以免引入未经验证的构建链变化。未验证的工具链风险仍阻止发行。配置的镜像不实现npm审计接口，检查时显式使用官方npm registry；未修改用户级npm配置。
+2026-12-28 当前锁文件复核：直接依赖为 Electron `44.13.3`、electron-builder `27.0.0-alpha.18`、ws `8.23.4`、semver `7.8.6`。对官方 npm registry 执行 `npm audit --omit=dev` 与完整 `npm audit` 均报告 0 项漏洞；Windows NSIS 构建已验证。此前 `electron-builder 26.18.1` 锁文件的构建依赖审计结果已被更新后的锁文件取代，不代表当前状态。builder 27 当前仍是预发布版本，选用理由与后续升级规则见[发布说明](release.zh-CN.md)；不会为规避审计降级到已知含漏洞的旧版本。审计只反映运行时查询到的公告与锁文件，不代表不存在未披露问题。
 
 Android 当前 `targetSdk=35`，安装包由自托管下载站和 GitHub 直接分发，不通过 Google Play。Google Play 从2026-08-31起要求新应用及更新以 API 36 或更高为目标；若将来切换到 Play 分发，必须先升级目标 SDK并验收其新运行行为（见[Google Play 目标 API 要求](https://developer.android.com/google/play/requirements/target-sdk)）。`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 是为用户主动开启息屏及时同步保留的功能；Android lint会提示该权限涉及 Play 政策。Play仅在 Doze/待机限制确实妨碍应用核心功能时允许申请直接豁免，因此渠道切换前需按正式分发说明重新审查，不能以忽略 lint 代替政策判定（见[Doze/电池豁免政策](https://developer.android.com/training/monitoring-device-state/doze-standby)）。
 

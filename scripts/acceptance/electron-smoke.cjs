@@ -7,7 +7,7 @@ const directory = mkdtempSync(join(tmpdir(), 'codex-electron-acceptance-'));
 app.setPath('userData', directory);
 const artifact = resolve('artifacts/acceptance');
 mkdirSync(artifact, { recursive: true });
-const report = { preload: false, settings: false, interaction: false, dark: false, focusContrast: false, trayIcon: false, sendAccepted: false, failureDraft: false, editDraft: false, stableDom: false, markdown: false, mediaAttached: false, mediaPreview: false, mediaCleanup: false, largeList: false, compact: false, errors: [] };
+const report = { preload: false, settings: false, interaction: false, dark: false, focusContrast: false, trayIcon: false, searchResults: false, sendAccepted: false, failureDraft: false, editDraft: false, stableDom: false, markdown: false, mediaAttached: false, mediaDeferredUntilTap: false, mediaPreview: false, mediaCleanup: false, largeList: false, compact: false, errors: [] };
 app.whenReady().then(async () => {
   const tasks = [{ id: 'synthetic-thread', title: '验收示例任务', status: 'needs_action', freshness: 'fresh', runtimeStatus: 'idle', activeFlags: [], plan: [], updatedAt: new Date().toISOString(), changedAt: new Date().toISOString() }];
   const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
@@ -28,6 +28,22 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(resolve('apps/desktop/dist/renderer/index.html'));
     await check('document.body.innerText.includes("任务工作台")');
+    report.searchResults = await win.webContents.executeJavaScript(`(() => {
+      const field = document.querySelector('#search');
+      field.value = '验收';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      const matched = document.querySelector('.task-card strong mark')?.textContent === '验收' && document.body.innerText.includes('1 项');
+      const next = document.querySelector('#search');
+      next.value = '不存在';
+      next.dispatchEvent(new Event('input', { bubbles: true }));
+      const empty = document.body.innerText.includes('没有匹配“不存在”的任务');
+      const statusField = document.querySelector('#search');
+      statusField.value = '待确认';
+      statusField.dispatchEvent(new Event('input', { bubbles: true }));
+      const statusHit = document.querySelector('.task-card .status mark')?.textContent === '待确认';
+      document.querySelector('[data-clear-filters]').click();
+      return matched && empty && statusHit && document.querySelectorAll('[data-task]').length === 1;
+    })()`);
     report.preload = await win.webContents.executeJavaScript('typeof window.codexAssistant.getInteractions === "function"');
     await win.webContents.executeJavaScript('document.querySelector("[data-page=appearance]").click()');
     await check('document.body.innerText.includes("颜色主题")'); report.settings = true;
@@ -62,11 +78,11 @@ app.whenReady().then(async () => {
     const draft = async text => win.webContents.executeJavaScript(`{const el=document.querySelector('#message');el.value=${JSON.stringify(text)};el.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const submit = async () => win.webContents.executeJavaScript("document.querySelector('#message-form').requestSubmit()");
     await draft('accept-test'); await submit();
-    await check("document.body.innerText.includes('Codex Desktop 已接受消息') && document.querySelector('#message').value === ''"); report.sendAccepted=true;
+    await check("document.body.innerText.includes('工作站已接受消息；任务状态不会由发送回执自动更新') && document.querySelector('#message').value === ''"); report.sendAccepted=true;
     await draft('reject-test'); await submit();
     await check("document.body.innerText.includes('验收拒绝') && document.querySelector('#message').value === 'reject-test'"); report.failureDraft=true;
     await draft('slow-test'); await submit(); await draft('new-draft');
-    await check("document.body.innerText.includes('Codex Desktop 已接受消息') && document.querySelector('#message').value === 'new-draft' && !document.querySelector('#send').disabled"); report.editDraft=true;
+    await check("document.body.innerText.includes('工作站已接受消息；任务状态不会由发送回执自动更新') && document.querySelector('#message').value === 'new-draft' && !document.querySelector('#send').disabled"); report.editDraft=true;
     await win.webContents.executeJavaScript("window.acceptanceInput=document.querySelector('#message');window.acceptanceCard=document.querySelector('[data-task]');document.querySelector('#message').focus()");
     win.webContents.send('tasks.updated', tasks);
     win.webContents.send('sync.status', 'syncing');
@@ -82,14 +98,15 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript("document.querySelector('[data-task]').click();document.querySelector('[data-tab=message]').click()");
     await draft('new-connection-draft');
     await new Promise(resolve => setTimeout(resolve, 1100));
-    report.connectionIsolation = await win.webContents.executeJavaScript("document.querySelector('#message').value === 'new-connection-draft' && !document.body.innerText.includes('Codex Desktop 已接受消息') && !document.querySelector('#send').disabled");
+    report.connectionIsolation = await win.webContents.executeJavaScript("document.querySelector('#message').value === 'new-connection-draft' && !document.body.innerText.includes('工作站已接受消息；任务状态不会由发送回执自动更新') && !document.querySelector('#send').disabled");
     await win.webContents.executeJavaScript("document.querySelector('[data-page=connection]').click();document.querySelector('[data-edit]').click();document.querySelector('#token').value='synthetic-discarded-token';document.querySelector('#token').dispatchEvent(new Event('input'));document.querySelector('[data-cancel]').click();document.querySelector('[data-discard]').click();document.querySelector('[data-edit]').click()");
     report.discardedSecret = await win.webContents.executeJavaScript("document.querySelector('#token').value === '' && document.querySelector('#token').type === 'password'");
     await win.webContents.executeJavaScript("document.querySelector('[data-cancel]').click();document.querySelector('[data-page=tasks]').click()");
     const markdownFixture = '```js\nconst x = "<script>";\n```\n\n**结束**\n\n|列|值|\n|---|---|\n|一|二|\n\n<script>alert(1)</script>';
     report.markdown = await win.webContents.executeJavaScript(`(()=>{const el=document.createElement('div');el.innerHTML=window.renderRichText(${JSON.stringify(markdownFixture)});return el.querySelectorAll('pre').length===1 && el.querySelectorAll('pre code').length===1 && !!el.querySelector('strong') && !el.querySelector('pre strong') && !!el.querySelector('table') && !el.querySelector('script')})()`);
     await win.webContents.executeJavaScript("document.querySelector('[data-page=tasks]').click();document.querySelector('[data-task]').click();document.querySelector('[data-tab=history]').click()");
-    await check('document.querySelectorAll(".turn-document [data-media-id]").length === 1 && !document.querySelector(".media-shelf")');
+    await check('document.querySelectorAll(".turn-document [data-media-id]").length === 1 && !document.querySelector(".media-shelf") && !document.querySelector(".turn-document .media-figure img")');
+    report.mediaDeferredUntilTap = await win.webContents.executeJavaScript('document.querySelector(".turn-document [data-media-id]").getAttribute("aria-label") === "加载附件 验收图片.png" && document.querySelector(".turn-document [data-media-id]").innerText.includes("70 B")');
     report.mediaAttached = true;
     await win.webContents.executeJavaScript('document.querySelector(".turn-document [data-media-id]").click()');
     await check('document.querySelector(".turn-document .media-figure img")?.src.startsWith("blob:") && document.querySelector(".turn-document .media-figure img").complete && document.querySelector(".turn-document .media-figure img").naturalWidth === 1');

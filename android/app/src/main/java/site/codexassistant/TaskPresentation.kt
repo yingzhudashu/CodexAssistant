@@ -34,6 +34,19 @@ fun statusLabel(status: String): String =
         else -> "未知状态"
     }
 
+/** 发送回执只说明工作站是否确认接收，不代表对应任务已经执行完成。 */
+fun sendReceiptLabel(status: String, error: String?): String =
+    when (status) {
+        "started" -> "工作站已接受消息；这不代表任务完成。任务进展请查看回合摘要。"
+        "failed" ->
+            buildString {
+                append("工作站未确认是否收到。")
+                if (!error.isNullOrBlank()) append("原因：$error。")
+                append("草稿已保留；请先刷新回合摘要核实，避免重复发送。")
+            }
+        else -> error ?: status
+    }
+
 data class TaskNotice(val title: String, val text: String, val detail: String, val silent: Boolean)
 
 /** 普通进度声音节流不能压住首次待确认/完成/失败提醒；文本始终更新为最新状态。 */

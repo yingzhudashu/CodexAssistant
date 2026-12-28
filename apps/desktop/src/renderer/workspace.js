@@ -63,6 +63,24 @@ const esc = (v) =>
         c
       ],
   );
+// 搜索项只按字面文本匹配；转义原文片段，避免输入进入HTML解释。
+const escapeRegExp = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const highlight = (value, query) => {
+  const text = String(value ?? "");
+  const needle = String(query ?? "").trim();
+  if (!needle) return esc(text);
+  const matcher = new RegExp(`(${escapeRegExp(needle)})`, "gi");
+  let output = "";
+  let cursor = 0;
+  text.replace(matcher, (match, _group, offset) => {
+    output += esc(text.slice(cursor, offset));
+    output += `<mark>${esc(match)}</mark>`;
+    cursor = offset + match.length;
+    return match;
+  });
+  return output + esc(text.slice(cursor));
+};
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "short",
   timeStyle: "long",
@@ -117,7 +135,17 @@ function list() {
           .toLocaleLowerCase()
           .includes(q)),
   );
-  return `<section class="task-list" data-screen="CA-03 CA-13"><div class="list-tools"><label class="search">${icon("search")}<input id="search" type="search" value="${esc(s.query)}" placeholder="搜索任务、项目或状态" aria-label="搜索任务"></label><select id="filter" aria-label="筛选任务状态">${["all", ...Object.keys(labels)].map((v) => `<option value="${v}" ${s.filter === v ? "selected" : ""}>${v === "all" ? "全部状态" : labels[v]}</option>`).join("")}</select>${s.query || s.filter !== "all" ? "<button data-clear-filters>清除筛选</button>" : ""}</div><div class="section-heading"><h2>任务列表</h2><small>${tasks.length} 项</small></div><div class="task-scroll" data-scroll="list">${
+  const resultCount =
+    tasks.length === s.tasks.length
+      ? `${tasks.length} 项`
+      : `${tasks.length} / ${s.tasks.length} 项`;
+  const emptyTitle =
+    !s.tasks.length && !s.lastSync ? "等待首次同步" : "暂无符合条件的任务";
+  const emptyDescription =
+    tasks.length || (!s.query && s.filter === "all")
+      ? "任务采集后会显示在这里，可调整搜索与筛选条件。"
+      : `没有匹配“${esc(s.query.trim() || labels[s.filter] || "当前筛选")}”的任务。`;
+  return `<section class="task-list" data-screen="CA-03 CA-13"><div class="list-tools"><label class="search">${icon("search")}<input id="search" type="search" value="${esc(s.query)}" placeholder="搜索任务、项目或状态" aria-label="搜索任务"></label><select id="filter" aria-label="筛选任务状态">${["all", ...Object.keys(labels)].map((v) => `<option value="${v}" ${s.filter === v ? "selected" : ""}>${v === "all" ? "全部状态" : labels[v]}</option>`).join("")}</select>${s.query || s.filter !== "all" ? '<button data-clear-filters aria-label="清除搜索和状态筛选">清除筛选</button>' : ""}</div><div class="section-heading"><h2>任务列表</h2><small>${resultCount}</small></div><div class="task-scroll" data-scroll="list">${
     !s.loaded
       ? '<p class="skeleton" role="status">正在读取任务…</p>'
       : tasks.length
@@ -125,10 +153,10 @@ function list() {
             .map((t) => {
               const p = t.plan || [];
               const done = p.filter((x) => x.status === "completed").length;
-              return `<button class="task-card ${s.selected === t.id ? "selected" : ""}" data-task="${esc(t.id)}" aria-pressed="${s.selected === t.id}"><span class="card-top"><small>${esc(t.projectName || "Codex 工作站")}</small><span class="status ${esc(t.status)}">${labels[t.status] || esc(t.status)}</span></span><strong>${esc(t.title)}</strong>${p.length ? `<small>${done} / ${p.length} 步骤完成</small><progress max="${p.length}" value="${done}" aria-label="执行计划进度"></progress>` : ""}<small class="task-updated">任务更新于 ${fmt(t.updatedAt)}</small><small class="freshness ${esc(t.freshness)}"><i aria-hidden="true"></i>${fresh[t.freshness] || "未提供"}</small></button>`;
+              return `<button class="task-card ${s.selected === t.id ? "selected" : ""}" data-task="${esc(t.id)}" aria-pressed="${s.selected === t.id}"><span class="card-top"><small>${highlight(t.projectName || "Codex 工作站", s.query)}</small><span class="status ${esc(t.status)}">${highlight(labels[t.status] || t.status, s.query)}</span></span><strong>${highlight(t.title, s.query)}</strong>${p.length ? `<small>${done} / ${p.length} 步骤完成</small><progress max="${p.length}" value="${done}" aria-label="执行计划进度"></progress>` : ""}<small class="task-updated">任务更新于 ${fmt(t.updatedAt)}</small><small class="freshness ${esc(t.freshness)}"><i aria-hidden="true"></i>${fresh[t.freshness] || "未提供"}</small></button>`;
             })
             .join("")
-        : `<div class="empty">${icon("tasks")}<h3>${!s.tasks.length && !s.lastSync ? "等待首次同步" : "暂无符合条件的任务"}</h3><p>任务采集后会显示在这里，可调整搜索与筛选条件。</p></div>`
+        : `<div class="empty">${icon("tasks")}<h3>${emptyTitle}</h3><p>${emptyDescription}</p></div>`
   }</div></section>`;
 }
 function readable(turn) {
@@ -447,7 +475,7 @@ function bind() {
     const text = s.draft.get(id)?.trim();
     if (!text || text.length > 20000 || !s.ready || s.pending.has(id)) return;
     s.pending.add(id);
-    s.sent.set(id, "正在发送…");
+    s.sent.set(id, "正在发送到工作站；请等待接收回执。");
     render();
     try {
       const r = await window.codexAssistant.sendTaskMessage({
@@ -460,12 +488,15 @@ function bind() {
       s.sent.set(
         id,
         r.status === "started"
-          ? "Codex Desktop 已接受消息，可继续发送；进展请查看回合摘要。"
-          : "发送未确认",
+          ? "工作站已接受消息；任务状态不会由发送回执自动更新，请查看回合摘要。"
+          : "工作站未确认是否收到。草稿已保留；请先刷新回合摘要核实，避免重复发送。",
       );
     } catch (e) {
       if (connectionEpoch !== s.connectionEpoch) return;
-      s.sent.set(id, e.message || "结果尚未确认，请读取回合摘要核实后再发送。");
+      s.sent.set(
+        id,
+        `${e.message || "发送结果尚未确认"}；草稿已保留，请先刷新回合摘要核实，避免重复发送。`,
+      );
     } finally {
       if (connectionEpoch === s.connectionEpoch) {
         s.pending.delete(id);

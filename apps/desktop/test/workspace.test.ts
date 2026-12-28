@@ -81,6 +81,18 @@ it("allows local sending during cloud sync/offline and preserves a draft while t
   await vi.waitFor(() => expect(root.innerHTML).toContain("任务工作台"));
   expect(root.innerHTML).toContain("任务更新于");
   expect(root.innerHTML).toContain("freshness fresh");
+  const highlighted = runInContext(
+    `s.tasks[0].title = "任务 <script> [测试]"; s.loaded = true; s.query = "["; list()`,
+    context,
+  ) as string;
+  expect(highlighted).toContain("1 项");
+  expect(highlighted).toContain("任务 &lt;script&gt; <mark>[</mark>测试]");
+  expect(highlighted).not.toContain("<script>");
+  const noMatch = runInContext(`s.query = "不存在"; list()`, context) as string;
+  expect(noMatch).toContain("没有匹配“不存在”的任务");
+  const statusMatch = runInContext(`s.query = "进行中"; list()`, context) as string;
+  expect(statusMatch).toContain('<mark>进行中</mark>');
+  runInContext(`s.query = ""; s.tasks[0].title = "任务"`, context);
   runInContext(
     "s.page='connection';s.desktopControlConnected=true;render()",
     context,
@@ -110,6 +122,17 @@ it("allows local sending during cloud sync/offline and preserves a draft while t
     text: "继续",
   });
   expect(runInContext("s.draft.has('task')", context)).toBe(false);
+  expect(root.innerHTML).toContain(
+    "工作站已接受消息；任务状态不会由发送回执自动更新，请查看回合摘要。",
+  );
+  runInContext(`s.draft.set("task", "待核实的消息"); render()`, context);
+  send.mockRejectedValueOnce(new Error("synthetic route timeout"));
+  await handlers.get("send")?.({ preventDefault() {} });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(runInContext("s.draft.get('task')", context)).toBe("待核实的消息");
+  expect(root.innerHTML).toContain(
+    "草稿已保留，请先刷新回合摘要核实，避免重复发送。",
+  );
 
   const rendered = runInContext(
     `
