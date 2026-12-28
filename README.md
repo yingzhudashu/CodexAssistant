@@ -2,13 +2,13 @@
 
 Windows 工作站采集 Codex 任务进度，经过脱敏、持久化 outbox 和 HTTPS 上传，由 Fastify/SQLite 服务保存，再以 WebSocket 同步给 Android。Windows 和 Android 均支持执行计划、按需回合摘要、消息发送、结构化交互、连接设置及主题切换。
 
-发布状态：**已发布**。Windows **2.0.25**、Android **2.0.23**（Android versionCode **26**）；协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。服务已部署并完成 schema6→7 备份/隔离演练/线上健康验收，Windows 2.0.25 已安装到本机；Android Release 已使用历史签名材料构建并验证，证书与旧版一致。真实 Android/OEM 全链路仍待设备验收。
+发布状态：**已发布**。当前版本为 Windows **2.0.26**、Android **2.0.24**（Android versionCode **27**）；服务器/下载站已同步这两个版本。协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。该版本包含回合媒体内联展示、更可靠的媒体 Range 读取、Android Markdown/表格渲染和连接/设置验收修复。物理 Android/OEM 全链路仍属于未具备设备条件的独立门槛，不能用模拟器结果替代。
 
-当前工作副本包含 Windows 依赖维护（Electron 44.13.3、electron-builder 27.0.0-alpha.18、ws 8.23.4、semver 7.8.6）、Android 记录生命周期/媒体中继/快照同步，以及 Codex 当前 `codex-app-tools-<UUID>` 管道发现修复。官方 npm registry 的生产依赖和全量依赖审计均为 0 项；待上游稳定版可验证后继续升级打包链。
+当前工作副本包含 Windows 依赖维护（Electron 44.13.3、electron-builder 27.0.0-alpha.18、ws 8.23.4、semver 7.8.6）、Android 记录生命周期/媒体中继/快照同步和Markwon原生Markdown/表格渲染，以及 Codex 当前 `codex-app-tools-<UUID>` 管道发现修复。官方 npm registry 的生产依赖和全量依赖审计均为 0 项；待上游稳定版可验证后继续升级打包链。
 
-服务器下载清单已原子切换到 Windows `2.0.25`、Android `2.0.23/code26` 和协议 v4，两个安装包均已完成公网完整下载校验。Windows 安装器未签名；Android 使用既有 Release 签名。升级和签名边界见[发布说明](docs/release.zh-CN.md)，当前证据见[验收记录](docs/acceptance.zh-CN.md)。
+服务器下载清单当前指向 Windows `2.0.26`、Android `2.0.24/code27` 和协议 v4；两份新安装包已完成公网完整下载、大小、缓存和 SHA-256 校验。Windows 安装器未签名；Android 使用与历史版本一致的 Release 签名。升级和签名边界见[发布说明](docs/release.zh-CN.md)，当前证据见[验收记录](docs/acceptance.zh-CN.md)。
 
-公开交付物：`CodexAssistant-2.0.25.exe`、`CodexAssistant-2.0.23.apk`；仓库 Releases 与服务器下载清单均以实际哈希为准。
+公开交付物：`CodexAssistant-2.0.26.exe`、`CodexAssistant-2.0.24.apk`；服务器下载清单已原子切换，仓库 Releases 仍以实际发布附件为准。
 
 ## 使用边界
 

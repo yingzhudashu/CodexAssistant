@@ -15,6 +15,7 @@ import {
   IngestEventSchema,
   IngestResponseSchema,
   MediaUploadResponseSchema,
+  PROTOCOL_VERSION,
   TraceSpanReceiptSchema,
   parseStrict,
   safeTraceSpan,
@@ -264,6 +265,7 @@ export class Monitor {
     )
       throw new Error("OUTBOX_INVALID");
     let previousSequence = 0;
+    let incompatibleProtocol = false;
     for (const event of outbox.events) {
       if (
         event.deviceId !== options.deviceId ||
@@ -273,7 +275,9 @@ export class Monitor {
         throw new Error("OUTBOX_INVALID");
       previousSequence = event.localSequence;
       const wire = {
-        protocolVersion: event.protocolVersion,
+        // 只用当前协议校验记录结构；过时协议的待发送载荷不能再提交到
+        // v4 服务，但仍要保留序号单调性并让下一轮采集重建最新状态。
+        protocolVersion: PROTOCOL_VERSION,
         deviceId: event.deviceId,
         localSequence: event.localSequence,
         occurredAt: event.occurredAt,
@@ -282,12 +286,26 @@ export class Monitor {
       };
       if (!parseStrictEvent(wire) || typeof event.fingerprint !== "string")
         throw new Error("OUTBOX_INVALID");
+      if (event.protocolVersion !== PROTOCOL_VERSION)
+        incompatibleProtocol = true;
     }
     outbox.fingerprints = Object.assign(
       Object.create(null),
       outbox.fingerprints,
     );
     await mkdir(options.stateDirectory, { recursive: true });
+    if (incompatibleProtocol) {
+      // v3 事件无法被 v4 服务接受，继续保留它们只会让桌面端永久离线。
+      // 丢弃的是可重建的本地发送队列，不删除服务器历史数据；保留 nextSequence
+      // 避免设备序号回退，清空指纹让当前快照在本轮重新入队。
+      outbox = {
+        deviceId: options.deviceId,
+        nextSequence: outbox.nextSequence,
+        events: [],
+        fingerprints: {},
+      };
+      await persistOutboxFile(path, outbox);
+    }
     return new Monitor({
       statePath: path,
       apiUrl: options.apiUrl,
@@ -352,6 +370,38 @@ export class Monitor {
       media: projection.media,
       ...(value.nextCursor ? { cursor: value.nextCursor } : {}),
     };
+  }
+
+  /**
+   * 按需读取单个媒体引用。渲染器不能直接携带 Token 请求服务器，
+   * 所以由主进程代为鉴权并只返回当前附件的二进制内容。
+   */
+  async downloadMedia(
+    mediaId: string,
+  ): Promise<{ mimeType: string; bytes: Uint8Array }> {
+    if (!/^[a-f0-9]{32}$/.test(mediaId)) throw new Error("MEDIA_ID_INVALID");
+    const response = await fetch(
+      `${this.#apiUrl}/codex-assistant/api/v4/media/${mediaId}`,
+      {
+        headers: { authorization: `Bearer ${this.#token}` },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok)
+      throw new Error(
+        response.status === 404
+          ? "媒体缓存已过期，请重新读取回合摘要"
+          : "媒体读取失败",
+      );
+    const mimeType = response.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      ?.trim();
+    if (!mimeType) throw new Error("MEDIA_TYPE_MISSING");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length < 1 || bytes.length > 8 * 1024 * 1024)
+      throw new Error("MEDIA_SIZE_INVALID");
+    return { mimeType, bytes };
   }
 
   async #uploadMobileMedia(
@@ -607,6 +657,7 @@ export class Monitor {
                   requestId: message.requestId,
                   threadId: message.threadId,
                   turns: detail.turns,
+                  media: detail.media,
                   ...(detail.cursor ? { cursor: detail.cursor } : {}),
                 }),
               ),
@@ -1360,13 +1411,7 @@ export class Monitor {
   }
 
   async #persist(): Promise<void> {
-    const temporary = `${this.#statePath}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(this.#outbox)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    await rename(temporary, this.#statePath);
-    await rm(temporary, { force: true });
+    await persistOutboxFile(this.#statePath, this.#outbox);
     this.#outboxDirty = false;
   }
 
@@ -1476,6 +1521,20 @@ export class Monitor {
 function parseStrictEvent(value: unknown): IngestEvent | undefined {
   // TypeBox schema 校验放在恢复路径，损坏 outbox 直接停机而不是静默丢事件。
   return parseStrict(IngestEventSchema, value) as IngestEvent | undefined;
+}
+
+/** 原子写入恢复后的桌面发送队列，避免进程中途退出留下半个 JSON。 */
+async function persistOutboxFile(
+  path: string,
+  outbox: StoredOutbox,
+): Promise<void> {
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(outbox)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  await rename(temporary, path);
+  await rm(temporary, { force: true });
 }
 
 export function deviceIdFromInstall(seed: string): string {

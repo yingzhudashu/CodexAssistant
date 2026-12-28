@@ -21,6 +21,34 @@ import { EphemeralMediaStore, MAX_MEDIA_BYTES, MEDIA_TYPES } from "./media.js";
 const API = "/codex-assistant/api/v4";
 const TRACE_ID_PATTERN = /^[a-f0-9]{32}$/;
 
+/** 解析单段 bytes Range；多段或未知格式交给客户端的完整响应路径。 */
+function singleByteRange(
+  header: string,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | undefined {
+  const unit = /^bytes=(.*)$/i.exec(header.trim());
+  if (!unit) return undefined;
+  const spec = unit[1]?.trim() ?? "";
+  if (spec.includes(",")) return undefined;
+  const match = /^(\d*)-(\d*)$/.exec(spec);
+  if (!match || (!match[1] && !match[2])) return undefined;
+
+  const total = BigInt(size);
+  if (!match[1]) {
+    const suffix = BigInt(match[2]!);
+    if (suffix === 0n || total === 0n) return "unsatisfiable";
+    const start = suffix >= total ? 0n : total - suffix;
+    return { start: Number(start), end: size - 1 };
+  }
+
+  const start = BigInt(match[1]);
+  const requestedEnd = match[2] ? BigInt(match[2]) : total - 1n;
+  if (total === 0n || start >= total || requestedEnd < start)
+    return "unsatisfiable";
+  const end = requestedEnd >= total ? total - 1n : requestedEnd;
+  return { start: Number(start), end: Number(end) };
+}
+
 export type AppOptions = {
   databasePath: string;
   accessToken: string;
@@ -355,6 +383,55 @@ export async function createApp(
 
   app.get<{ Params: { mediaId: string } }>(
     `${API}/media/:mediaId`,
+    { preHandler: authenticateHttp, exposeHeadRoute: false },
+    async (request, reply) => {
+      if (!/^[a-f0-9]{32}$/.test(request.params.mediaId))
+        return error(reply, 422, "validation_failed", "Invalid media id");
+      const stored = media.get(request.params.mediaId);
+      if (!stored)
+        return error(
+          reply,
+          404,
+          "media_not_found",
+          "Media cache expired or was not found",
+        );
+      const commonHeaders = () =>
+        reply
+          .header("Cache-Control", "private, no-store")
+          .header("Accept-Ranges", "bytes")
+          .header(
+            "Content-Disposition",
+            `inline; filename*=UTF-8''${encodeURIComponent(stored.name)}`,
+          )
+          .header("X-Content-Type-Options", "nosniff")
+          .type(stored.mimeType);
+      const range = request.headers.range;
+      if (range !== undefined) {
+        const selected = singleByteRange(range, stored.bytes.length);
+        if (selected === "unsatisfiable")
+          return reply
+            .status(416)
+            .header("Content-Range", `bytes */${stored.bytes.length}`)
+            .send();
+        if (selected) {
+          const body = stored.bytes.subarray(selected.start, selected.end + 1);
+          return commonHeaders()
+            .status(206)
+            .header("Content-Length", String(body.length))
+            .header(
+              "Content-Range",
+              `bytes ${selected.start}-${selected.end}/${stored.bytes.length}`,
+            )
+            .send(body);
+        }
+      }
+      return commonHeaders()
+        .header("Content-Length", String(stored.bytes.length))
+        .send(stored.bytes);
+    },
+  );
+  app.head<{ Params: { mediaId: string } }>(
+    `${API}/media/:mediaId`,
     { preHandler: authenticateHttp },
     async (request, reply) => {
       if (!/^[a-f0-9]{32}$/.test(request.params.mediaId))
@@ -369,13 +446,15 @@ export async function createApp(
         );
       return reply
         .header("Cache-Control", "private, no-store")
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", String(stored.bytes.length))
         .header(
           "Content-Disposition",
-          `attachment; filename*=UTF-8''${encodeURIComponent(stored.name)}`,
+          `inline; filename*=UTF-8''${encodeURIComponent(stored.name)}`,
         )
         .header("X-Content-Type-Options", "nosniff")
         .type(stored.mimeType)
-        .send(stored.bytes);
+        .send();
     },
   );
 

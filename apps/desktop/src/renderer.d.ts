@@ -33,6 +33,10 @@ declare global {
             "too_large" | "unsupported" | "source_missing" | "transfer_failed";
         }>;
       }>;
+      downloadMedia(input: { mediaId: string }): Promise<{
+        mimeType: string;
+        bytes: Uint8Array;
+      }>;
       sendTaskMessage(input: {
         threadId: string;
         text: string;

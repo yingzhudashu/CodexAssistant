@@ -26,6 +26,7 @@ let desktopControlConnected = false;
 let quitting = false;
 let monitorGeneration = 0;
 let savingConnection = false;
+let monitorRetry: NodeJS.Timeout | undefined;
 
 function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
   const url = event.senderFrame?.url;
@@ -100,6 +101,10 @@ function createTray(): void {
   tray.on("double-click", showWindow);
 }
 async function startMonitor(): Promise<void> {
+  if (monitorRetry) {
+    clearTimeout(monitorRetry);
+    monitorRetry = undefined;
+  }
   const generation = ++monitorGeneration;
   try {
     const connection = await loadDesktopConnection();
@@ -143,6 +148,13 @@ async function startMonitor(): Promise<void> {
     if (generation === monitorGeneration && !quitting) {
       monitorStatus = "offline";
       window?.webContents.send("sync.status", monitorStatus);
+      // 启动阶段的 app-server、网络或旧的瞬态队列可能暂时不可用；
+      // 不把一次失败固化成永久离线，保持托盘进程自动恢复。
+      monitorRetry = setTimeout(() => {
+        monitorRetry = undefined;
+        void startMonitor();
+      }, 5_000);
+      monitorRetry.unref();
     }
   }
 }
@@ -172,6 +184,10 @@ function registerIpc(): void {
         token: value.token,
       });
       monitorGeneration++;
+      if (monitorRetry) {
+        clearTimeout(monitorRetry);
+        monitorRetry = undefined;
+      }
       await monitor?.stop();
       monitor = undefined;
       latestTasks = [];
@@ -206,6 +222,17 @@ function registerIpc(): void {
         ? (input as { cursor: string }).cursor
         : undefined,
     );
+  });
+  ipcMain.handle("media.download", async (event, input: unknown) => {
+    assertTrustedSender(event);
+    if (
+      !monitor ||
+      !input ||
+      typeof input !== "object" ||
+      typeof (input as { mediaId?: unknown }).mediaId !== "string"
+    )
+      throw new Error("MEDIA_ID_INVALID");
+    return monitor.downloadMedia((input as { mediaId: string }).mediaId);
   });
   ipcMain.handle("task.send", async (event, input: unknown) => {
     assertTrustedSender(event);
@@ -318,6 +345,10 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
+  if (monitorRetry) {
+    clearTimeout(monitorRetry);
+    monitorRetry = undefined;
+  }
   void (monitor?.stop() ?? Promise.resolve())
     .catch(() => console.error("Monitor shutdown failed"))
     .finally(() => app.quit());

@@ -1,8 +1,8 @@
 # 构建与发布
 
-发布状态：**已发布**。当前源码与服务器版本为 Windows `2.0.25`、Android `2.0.23`（`versionCode=26`），协议 `codex-assistant.v4`，SQLite schema=`7`。服务端已完成备份、schema6→7 隔离迁移演练和在线 v4 健康检查；Windows `2.0.25` 与 Android `2.0.23` 均已上传服务器下载站并完成公网完整下载校验。Android Release 使用历史签名材料，证书与旧版 APK 一致；真实 Android/OEM 全链路仍待设备验收。
+发布状态：**已发布**。当前版本为 Windows `2.0.26`、Android `2.0.24`（`versionCode=27`）；服务器/下载站已同步新版本。协议 `codex-assistant.v4`，SQLite schema=`7`。服务端已完成备份、schema6→7 隔离迁移演练、生产部署和公网只读验收；物理 Android/OEM 全链路仍需真实设备条件，不能由模拟器替代。
 
-公开交付物：`CodexAssistant-2.0.25.exe`、`CodexAssistant-2.0.23.apk`；仓库 Releases 与服务器下载清单均以实际哈希为准。
+公开交付物：`CodexAssistant-2.0.26.exe`、`CodexAssistant-2.0.24.apk`；服务器下载清单已原子替换并完成公网完整校验。仓库 Releases 仍以实际附件为准。
 
 本页的“真实设备验收待完成”不是代码或签名未完成，而是仍缺少物理 OEM、息屏/电池/移动网络、真实媒体和手机→服务器→Windows Desktop 全链路证据。不得把未签名 Windows 安装器或模拟器/合成链路当成真机验收。服务端当前运行的是 schema7/v4 候选，旧 v3 客户端按设计返回 404，不保留兼容层。
 
@@ -10,8 +10,8 @@
 
 | 组件 | 源码候选 | 当前可交付状态 |
 |---|---:|---|
-| Windows | `2.0.25` | 已构建、安装到本机并发布到服务器下载站；NSIS 安装器未签名 |
-| Android | `2.0.23` / `versionCode=26` | Release 已构建、证书核对、发布和公网完整下载校验通过 |
+| Windows | `2.0.26` | NSIS 安装器已构建、本机已覆盖安装、服务器已发布；未签名 |
+| Android | `2.0.24` / `versionCode=27` | Release 已构建、历史证书一致、服务器已发布；专用模拟器媒体/交互/消息验收通过 |
 | 服务端 | `codex-assistant.v4` / schema `7` | 已部署候选并通过回环、公网健康检查 |
 
 Windows 升级前从托盘菜单“退出”工作站，安装后重新打开并确认连接、采集状态和 outbox；仅关闭窗口会继续在托盘运行。Android 覆盖安装必须沿用既有 Release 签名，已保存的连接地址、Token、主题和本地记录不会因升级被清空。首次使用请在设置页填写 HTTPS 根地址和 Token；地址不追加 `/api/v4`。
@@ -66,7 +66,7 @@ Windows 构建复用项目锁定的 Electron，输出到 `artifacts/windows`，�
 .\scripts\publish-clients-production.ps1 -Server deployment-host -PublicOrigin https://server.example.com
 ```
 
-当前联合发布已使用 `scripts/publish-clients-production.ps1` 同时上传 Windows `2.0.25` 与 Android `2.0.23`，并在服务器端完成不可变文件校验、原子替换联合清单和公网完整下载校验。不能把旧 APK 改名成新版本；联合清单必须始终反映可验证的实际文件。
+当前联合发布已使用 `scripts/publish-clients-production.ps1` 同时上传 Windows `2.0.26` 与 Android `2.0.24`，并在服务器端完成不可变文件校验、原子替换联合清单和公网完整下载校验。不能把旧 APK 改名成新版本；联合清单必须始终反映可验证的实际文件。
 
 Windows 单独发布命令：
 

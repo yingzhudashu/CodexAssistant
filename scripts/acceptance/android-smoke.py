@@ -17,6 +17,11 @@ def dismiss_system_dialog():
         assert d(text='Wait').wait_gone(timeout=20), 'System UI did not recover'
     if d(text='Close app').exists:
         raise AssertionError('System UI is not responding; refusing to close it automatically')
+    # Android 13+ 首次安装会弹出通知权限对话框；验收脚本只授予测试所需的通知权限，
+    # 不跳过系统权限流程，也不把权限弹窗误判为应用内容。
+    if d(text='Allow').exists:
+        d(text='Allow').click()
+        assert d(text='Allow').wait_gone(timeout=10), 'Notification permission dialog did not close'
 def click(text):
     target = d(text=text)
     if not target.wait(timeout=5):
@@ -55,10 +60,18 @@ def edit_connection():
     # 已有配置时，先从任务页进入设置，再进入连接诊断编辑页。
     if d(text='任务工作台').exists:
         click('设置')
-    if d(textContains='连接与诊断').exists:
+    # 设置根页使用完整可访问标签；只按子串点击会命中不可点击的 Text 节点，
+    # 在部分 Compose/UiAutomator 版本中不会触发外层卡片的点击事件。
+    if d(text='查看连接与诊断  ›').exists:
+        d(text='查看连接与诊断  ›').click()
+    elif d(textContains='连接与诊断').exists:
         d(textContains='连接与诊断').click()
     if d(text='编辑连接').exists:
-        click('编辑连接')
+        # Compose 将可点击语义放在外层卡片，Text 节点本身不可点击；
+        # 以可访问文本的中心坐标触发其父级点击区域，兼容不同 UiAutomator 版本。
+        target = d(text='编辑连接')
+        bounds = target.info['bounds']
+        d.click((bounds['left'] + bounds['right']) // 2, (bounds['top'] + bounds['bottom']) // 2)
     assert d(text='编辑连接').wait(timeout=10) or d(text='首次连接').wait(timeout=10)
 def configure_connection():
     edit_connection()
@@ -71,6 +84,10 @@ def configure_connection():
     assert d(text='任务工作台').wait(timeout=15)
 try:
     dismiss_system_dialog()
+    for _ in range(20):
+        if d.app_current()['package'] == 'site.codexassistant':
+            break
+        time.sleep(.5)
     assert d.app_current()['package'] == 'site.codexassistant'
     configure_connection()
     # 服务首次同步后显示合成任务；点击任务卡进入详情页。
@@ -94,6 +111,12 @@ try:
     click('回合摘要'); click('刷新摘要'); scroll_to('合成验收摘要')
     click('复制摘要'); contains('合成验收摘要')
     report['detail'] = True
+    scroll_to('验收图片.png')
+    assert d(text='image/png · 70 B').exists, 'inline media metadata'
+    assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'
+    assert not d(text='其他附件').exists, 'attached media must not be repeated in the shelf'
+    d.screenshot(str(out/'android-media.png'))
+    report['mediaPreview'] = True
     # “发送消息”同时是标签、区块标题和提交按钮，按层级顺序选中标签。
     click_occurrence('发送消息', 0)
     fields = d(className='android.widget.EditText')

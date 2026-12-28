@@ -10,28 +10,87 @@ it("allows local sending during cloud sync/offline and preserves a draft while t
   const send = vi.fn(async () => ({ status: "started" }));
   const root = {
     innerHTML: "",
-    querySelectorAll: (selector: string) => selector === "#message-form" ? [{ addEventListener: (_: string, handler: (event: unknown) => Promise<void>) => handlers.set("send", handler) }] : [],
+    querySelectorAll: (selector: string) =>
+      selector === "#message-form"
+        ? [
+            {
+              addEventListener: (
+                _: string,
+                handler: (event: unknown) => Promise<void>,
+              ) => handlers.set("send", handler),
+            },
+          ]
+        : [],
     insertAdjacentHTML: () => {},
   };
   const context = createContext({
-    document: { querySelector: () => root, documentElement: { dataset: {} }, activeElement: null, addEventListener: () => {} },
-    HTMLInputElement: class {}, HTMLTextAreaElement: class {},
-    localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener: () => {} }),
-    window: { addEventListener: () => {}, interactionForms: {render: () => "", bind: () => {}}, codexAssistant: {
-      getInteractions: async () => [], getConnection: async () => ({ configured: true }), getTasks: async () => [{ id: "task", title: "任务", status: "running", freshness: "fresh", plan: [] }],
-      getSyncStatus: async () => "syncing", getWorkstationStatus: async () => ({ ready, desktopControlConnected: false }),
-      onTasks: () => {}, onSyncStatus: (fn: typeof syncListener) => { syncListener = fn; }, sendTaskMessage: send,
-      onMobileRelayStatus: () => {},
-    } },
+    document: {
+      querySelector: () => root,
+      documentElement: { dataset: {} },
+      activeElement: null,
+      addEventListener: () => {},
+    },
+    HTMLInputElement: class {},
+    HTMLTextAreaElement: class {},
+    localStorage: { getItem: () => null },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    window: {
+      addEventListener: () => {},
+      renderRichText: (value: string) => `<p>${value}</p>`,
+      interactionForms: { render: () => "", bind: () => {} },
+      codexAssistant: {
+        getInteractions: async () => [],
+        getConnection: async () => ({ configured: true }),
+        getTasks: async () => [
+          {
+            id: "task",
+            title: "任务",
+            status: "running",
+            freshness: "fresh",
+            plan: [],
+          },
+        ],
+        getSyncStatus: async () => "syncing",
+        getWorkstationStatus: async () => ({
+          ready,
+          desktopControlConnected: false,
+        }),
+        onTasks: () => {},
+        onSyncStatus: (fn: typeof syncListener) => {
+          syncListener = fn;
+        },
+        sendTaskMessage: send,
+        onMobileRelayStatus: () => {},
+      },
+    },
   });
-  runInContext(await readFile(new URL("../src/renderer/workspace.js", import.meta.url), "utf8"), context);
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/content-renderer.js", import.meta.url),
+      "utf8",
+    ),
+    context,
+  );
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/workspace.js", import.meta.url),
+      "utf8",
+    ),
+    context,
+  );
   await vi.waitFor(() => expect(root.innerHTML).toContain("任务工作台"));
   expect(root.innerHTML).toContain("任务更新于");
   expect(root.innerHTML).toContain("freshness fresh");
-  runInContext("s.page='connection';s.desktopControlConnected=true;render()", context);
+  runInContext(
+    "s.page='connection';s.desktopControlConnected=true;render()",
+    context,
+  );
   expect(root.innerHTML).toContain("手机消息转发");
   expect(root.innerHTML).toContain("工作站控制通道已连接");
-  runInContext("s.page='tasks';s.selected='task';s.tab='message';s.draft.set('task','继续');render()", context);
+  runInContext(
+    "s.page='tasks';s.selected='task';s.tab='message';s.draft.set('task','继续');render()",
+    context,
+  );
   for (const cloudStatus of ["syncing", "offline"]) {
     await syncListener(cloudStatus);
     expect(root.innerHTML).not.toContain('id="send" class="primary" disabled');
@@ -46,15 +105,47 @@ it("allows local sending during cloud sync/offline and preserves a draft while t
   ready = true;
   await syncListener("syncing");
   await handlers.get("send")?.({ preventDefault() {} });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ threadId: "task", text: "继续" });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    threadId: "task",
+    text: "继续",
+  });
   expect(runInContext("s.draft.has('task')", context)).toBe(false);
+
+  const rendered = runInContext(
+    `
+    const media = { id: "${"a".repeat(32)}", name: "turn.png", mimeType: "image/png", byteLength: 3, status: "ready" };
+    s.detail = { turns: [{ id: "turn-1", status: "completed", items: [{ type: "assistantMessage", text: "完成" }], mobileMedia: [media] }], media: [media] };
+    s.page = "tasks"; s.selected = "task"; s.tab = "history"; render(); root.innerHTML;
+  `,
+    context,
+  ) as string;
+  expect(rendered).toContain("turn.png");
+  expect(rendered.match(/data-media-id=/g)).toHaveLength(1);
 });
 
 it("keeps Windows and Android task filter names and order identical to the four-state protocol", async () => {
-  const desktop = await readFile(new URL("../src/renderer/workspace.js", import.meta.url), "utf8");
-  const labels = runInContext(`(${desktop.match(/const labels = ({[\s\S]*?});/)![1]})`, createContext());
-  expect(Object.keys(labels).sort()).toEqual(TaskStatusSchema.anyOf.map(status => status.const).sort());
-  const android = await readFile(new URL("../../../android/app/src/main/java/site/codexassistant/TaskPresentation.kt", import.meta.url), "utf8");
-  const filters = [...android.match(/val taskStatusFilters\s*=\s*listOf\(([\s\S]*?)\n\s*\)/)![1].matchAll(/"([a-z_]+)" to "([^"]+)"/g)].map(row => [row[1], row[2]]);
+  const desktop = await readFile(
+    new URL("../src/renderer/workspace.js", import.meta.url),
+    "utf8",
+  );
+  const labels = runInContext(
+    `(${desktop.match(/const labels = ({[\s\S]*?});/)![1]})`,
+    createContext(),
+  );
+  expect(Object.keys(labels).sort()).toEqual(
+    TaskStatusSchema.anyOf.map((status) => status.const).sort(),
+  );
+  const android = await readFile(
+    new URL(
+      "../../../android/app/src/main/java/site/codexassistant/TaskPresentation.kt",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const filters = [
+    ...android
+      .match(/val taskStatusFilters\s*=\s*listOf\(([\s\S]*?)\n\s*\)/)![1]
+      .matchAll(/"([a-z_]+)" to "([^"]+)"/g),
+  ].map((row) => [row[1], row[2]]);
   expect(filters).toEqual([["all", "全部"], ...Object.entries(labels)]);
 });

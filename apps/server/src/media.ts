@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 export const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_CACHE_ITEMS = 256;
+/** 详情页媒体只做短时中继，过期后客户端必须重新读取回合。 */
 const MEDIA_TTL_MS = 30 * 60 * 1000;
 
 export const MEDIA_TYPES = new Set([

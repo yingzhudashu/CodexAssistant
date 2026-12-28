@@ -14,7 +14,7 @@ android {
     namespace = "site.codexassistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 26; versionName = "2.0.23"
+        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 27; versionName = "2.0.24"
     }
     signingConfigs {
         create("release") {
@@ -58,6 +58,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.markwon.core)
+    implementation(libs.markwon.ext.tables)
     testImplementation(libs.junit4)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)

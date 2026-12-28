@@ -426,6 +426,7 @@ class CodexViewModel(private val coordinator: SyncCoordinator) : ViewModel() {
                     _state.value.copy(
                         serverArchive = emptyList(),
                         serverArchiveCursor = null,
+                        serverArchiveLoaded = true,
                         recordError = null,
                     )
             } catch (error: Exception) {

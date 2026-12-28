@@ -51,6 +51,9 @@ const s = {
   update: null,
   checking: false,
   menu: false,
+  mediaSources: new Map(),
+  mediaLoading: new Set(),
+  mediaEpoch: 0,
 };
 const esc = (v) =>
   String(v ?? "").replace(
@@ -129,41 +132,40 @@ function list() {
   }</div></section>`;
 }
 function readable(turn) {
-  if (!turn || typeof turn !== "object") return "此内容请在工作站查看";
-  return (
-    (Array.isArray(turn.items) ? turn.items : [turn])
-      .filter((i) =>
-        [
-          "userMessage",
-          "agentMessage",
-          "assistantMessage",
-          "user_message",
-          "assistant_message",
-        ].includes(i?.type),
-      )
-      .flatMap((i) =>
-        typeof i.text === "string"
-          ? [i.text]
-          : typeof i.content === "string"
-            ? [i.content]
-            : Array.isArray(i.content)
-              ? i.content
-                  .filter(
-                    (c) => c?.type === "text" && typeof c.text === "string",
-                  )
-                  .map((c) => c.text)
-              : [],
-      )
-      .join("\n\n") || "此内容请在工作站查看"
-  );
+  return window.contentRenderer.extractText(turn) || "此内容请在工作站查看";
 }
-const rich = (text) => window.renderRichText(text);
-function detail() {
-  const t = s.tasks.find((t) => t.id === s.selected);
+function mediaKey(media) {
+  return media?.id
+    ? `id:${media.id}`
+    : `unavailable:${media?.name || ""}:${media?.reason || ""}:${media?.mimeType || ""}:${media?.byteLength ?? ""}`;
+}
+function detailV2() {
+  const t = s.tasks.find((task) => task.id === s.selected);
   if (!t) return "";
-  return `<section class="task-detail" data-screen="CA-04 CA-05 CA-06 CA-07"><div class="detail-heading"><button class="icon" data-close aria-label="返回任务列表">${icon("back")}</button><div><span class="eyebrow">任务详情</span><h2>${esc(t.title)}</h2></div></div><div class="detail-meta"><span class="status ${esc(t.status)}">${labels[t.status] || esc(t.status)}</span><small class="freshness ${esc(t.freshness)}"><i aria-hidden="true"></i>${fresh[t.freshness] || "未提供"}</small></div><nav class="tabs" aria-label="任务详情分区">${[
-    ["plan", "执行计划"],
-    ["history", "回合摘要"],
+  const turns = s.detail?.turns || [];
+  const media = s.detail?.media || [];
+  const attachedKeys = new Set(
+    turns.flatMap((turn) =>
+      Array.isArray(turn?.mobileMedia) ? turn.mobileMedia.map(mediaKey) : [],
+    ),
+  );
+  const unattachedMedia = media.filter(
+    (item) => !attachedKeys.has(mediaKey(item)),
+  );
+  const historyHtml = turns.length
+    ? turns
+        .map((turn) =>
+          window.contentRenderer.renderTurn(turn, {
+            media: Array.isArray(turn?.mobileMedia) ? turn.mobileMedia : [],
+            mediaSources: s.mediaSources,
+            mediaLoading: s.mediaLoading,
+          }),
+        )
+        .join("")
+    : '<div class="empty"><h3>暂无回合摘要</h3><p>工作站连接后可手动刷新。</p></div>';
+  return `<section class="task-detail" data-screen="CA-04 CA-05 CA-06 CA-07"><div class="detail-heading"><button class="icon" data-close aria-label="返回任务列表">${icon("back")}</button><div><span class="eyebrow">任务详情</span><h2>${esc(t.title)}</h2><p class="detail-subtitle">${esc(t.projectName || "Codex 工作站")}</p></div></div><div class="detail-meta"><span class="status ${esc(t.status)}">${labels[t.status] || esc(t.status)}</span><small class="freshness ${esc(t.freshness)}"><i aria-hidden="true"></i>${fresh[t.freshness] || "未提供"}</small><small class="detail-meta-time">更新于 ${fmt(t.updatedAt)}</small></div><nav class="tabs" aria-label="任务详情分区">${[
+    ["plan", "概览"],
+    ["history", "回合与附件"],
     ["message", "发送消息"],
   ]
     .map(
@@ -175,11 +177,12 @@ function detail() {
     )}</nav><div class="detail-scroll" data-scroll="detail">${window.interactionForms.render(
     s.interactions.filter((r) => r.threadId === t.id),
     s.ready,
-  )}${t.error ? `<p class="error" role="alert">${esc(t.error.message)}</p>` : ""}${t.activeFlags?.includes("waitingOnApproval") ? '<p class="notice">请在工作站处理审批</p>' : ""}${s.tab === "plan" ? `${card("任务目标", `<p>${esc(t.goal?.objective || "未提供目标说明")}</p>${t.goal ? `<dl>${pair("已使用 Token", `${t.goal.tokensUsed}${t.goal.tokenBudget ? ` / ${t.goal.tokenBudget}` : ""}`)}${pair("运行时长", `${t.goal.timeUsedSeconds} 秒`)}</dl>` : ""}`)}${card("执行计划", t.plan.length ? `<ol class="plan-list">${t.plan.map((p, i) => `<li><span class="step-number ${p.status}">${p.status === "completed" ? "✓" : i + 1}</span><div><strong>${esc(p.title)}</strong><small>${steps[p.status] || esc(p.status)}</small></div></li>`).join("")}</ol>` : '<p class="muted">此任务未提供执行计划。</p>')}${card("最近回合", `<dl>${pair("状态", turns[t.latestTurn?.status] || "未提供")}${pair("状态变化", fmt(t.changedAt))}${pair("回合开始", fmt(t.latestTurn?.startedAt))}</dl><details><summary>诊断详情</summary><p>${esc(t.id)}</p><p>线程：${esc(t.runtimeStatus)}</p></details>`)}` : ""}${s.tab === "history" ? `<div class="section-heading"><h3>回合摘要</h3><button data-copy-summary>复制摘要</button><button data-refresh-detail ${s.loading ? "disabled" : ""}>刷新</button></div>${s.detailError ? `<p class="error" role="alert">${esc(s.detailError)}</p>` : ""}${s.loading && !s.detail ? '<p role="status" class="skeleton">正在读取回合…</p>' : (s.detail?.turns || []).map((t) => `<article class="surface turn"><span class="status">${esc(turns[t?.status] || t?.status || "未提供")}</span><div class=\"rich-text\">${rich(readable(t))}</div></article>`).join("") || '<div class="empty"><h3>暂无回合摘要</h3><p>工作站连接后可手动刷新。</p></div>'}${s.cursor ? `<button data-history ${s.loading ? "disabled" : ""}>${s.loading ? "加载中…" : "加载更早回合"}</button>` : ""}` : ""}${s.tab === "message" ? card("向工作站发送消息", `<p class="muted">Enter 发送，Shift+Enter 换行。</p>${s.sent.has(t.id) ? `<p class="notice" role="status">${esc(s.sent.get(t.id))}</p>` : ""}<form id="message-form"><label for="message">消息正文</label><textarea id="message" rows="5" maxlength="20000" placeholder="补充需求或继续当前任务…">${esc(s.draft.get(t.id) || "")}</textarea><div class="actions"><small id="count">${(s.draft.get(t.id) || "").length} / 20000</small><button type="button" data-clear-draft>清空草稿</button><button id="send" class="primary" ${!s.ready || s.pending.has(t.id) || !s.draft.get(t.id)?.trim() ? "disabled" : ""}>发送消息</button></div>${!s.ready ? '<p class="notice">本机 Codex 服务尚未就绪。草稿已保留，就绪后请手动发送。</p>' : ""}</form>`) : ""}</div></section>`;
+  )}${t.error ? `<p class="error" role="alert">${esc(t.error.message)}</p>` : ""}${t.activeFlags?.includes("waitingOnApproval") ? '<p class="notice">请在工作站处理审批</p>' : ""}${s.tab === "plan" ? `<section class="focus-summary"><span class="eyebrow">当前目标</span><h3>${esc(t.goal?.objective || "未提供目标说明")}</h3>${t.goal ? `<div class="summary-metrics"><span><strong>${esc(t.goal.tokensUsed)}</strong><small>已使用 Token</small></span><span><strong>${esc(t.goal.timeUsedSeconds)} 秒</strong><small>运行时长</small></span></div>` : ""}</section><section class="content-section"><div class="section-heading"><div><span class="eyebrow">执行计划</span><h3>推进进度</h3></div><small>${t.plan.length ? `${t.plan.filter((p) => p.status === "completed").length}/${t.plan.length} 已完成` : "无计划"}</small></div>${t.plan.length ? `<ol class="plan-list">${t.plan.map((p, i) => `<li><span class="step-number ${p.status}">${p.status === "completed" ? "✓" : i + 1}</span><div><strong>${esc(p.title)}</strong><small>${steps[p.status] || esc(p.status)}</small></div></li>`).join("")}</ol>` : '<p class="muted">此任务未提供执行计划。</p>'}</section>` : ""}${s.tab === "history" ? `<div class="history-toolbar"><div><span class="eyebrow">阅读模式</span><h3>回合与附件</h3></div><div class="actions"><button data-copy-summary>复制全文</button><button data-refresh-detail ${s.loading ? "disabled" : ""}>刷新</button></div></div>${s.detailError ? `<p class="error" role="alert">${esc(s.detailError)}</p>` : ""}${s.loading && !s.detail ? '<p role="status" class="skeleton">正在读取回合…</p>' : historyHtml}${window.contentRenderer.renderMediaShelf(unattachedMedia, s.mediaSources, s.mediaLoading)}${s.cursor ? `<button data-history ${s.loading ? "disabled" : ""}>${s.loading ? "加载中…" : "加载更早回合"}</button>` : ""}` : ""}${s.tab === "message" ? card("向工作站发送消息", `<p class="muted">Enter 发送，Shift+Enter 换行。消息不会自动重发。</p>${s.sent.has(t.id) ? `<p class="notice" role="status">${esc(s.sent.get(t.id))}</p>` : ""}<form id="message-form"><label for="message">消息正文</label><textarea id="message" rows="5" maxlength="20000" placeholder="补充需求或继续当前任务…">${esc(s.draft.get(t.id) || "")}</textarea><div class="actions"><small id="count">${(s.draft.get(t.id) || "").length} / 20000</small><button type="button" data-clear-draft>清空草稿</button><button id="send" class="primary" ${!s.ready || s.pending.has(t.id) || !s.draft.get(t.id)?.trim() ? "disabled" : ""}>发送消息</button></div>${!s.ready ? '<p class="notice">本机 Codex 服务尚未就绪。草稿已保留，就绪后请手动发送。</p>' : ""}</form>`) : ""}</div></section>`;
 }
+
 function content() {
   if (s.page === "tasks")
-    return `<div class="tasks-workspace ${s.selected ? "with-detail" : ""}">${list()}${detail()}</div>`;
+    return `<div class="tasks-workspace ${s.selected ? "with-detail" : ""}">${list()}${detailV2()}</div>`;
   if (s.page === "connection")
     return `<section class="page-content" data-screen="CA-12">${card("连接状态", `<dl>${pair("数据同步", status())}${pair("手机消息转发", s.desktopControlConnected ? "工作站控制通道已连接" : "工作站控制通道未连接")}${pair("服务地址", s.connection?.apiUrl)}${pair("最近采集", fmt(s.lastSync))}</dl><div class="actions"><button class="primary" data-refresh-state>重新读取状态</button><button data-edit>编辑连接</button></div>`)}${card("Windows 工作站", `<p>关闭窗口后继续在托盘运行。双击托盘图标恢复窗口，右键菜单选择“退出”停止采集。</p><details><summary>诊断详情</summary><p>设备 ${esc(s.connection?.deviceId || "未提供")}</p><p>协议 codex-assistant.v4</p></details>`)}</section>`;
   if (s.page === "appearance")
@@ -253,6 +256,10 @@ function render() {
   }
 }
 function closeDetail() {
+  s.mediaEpoch++;
+  for (const source of s.mediaSources.values()) URL.revokeObjectURL(source);
+  s.mediaSources.clear();
+  s.mediaLoading.clear();
   s.selected = null;
   s.detail = null;
   s.cursor = null;
@@ -285,6 +292,14 @@ async function load(more = false) {
         seen.add(t.id);
         return true;
       }),
+      media: more
+        ? [...(s.detail?.media || []), ...(result.media || [])].filter(
+            (item, index, items) =>
+              items.findIndex(
+                (candidate) => mediaKey(candidate) === mediaKey(item),
+              ) === index,
+          )
+        : result.media || [],
     };
     s.cursor = result.cursor;
   } catch (e) {
@@ -329,6 +344,10 @@ function bind() {
     render();
   });
   on("[data-task]", "click", (e) => {
+    s.mediaEpoch++;
+    for (const source of s.mediaSources.values()) URL.revokeObjectURL(source);
+    s.mediaSources.clear();
+    s.mediaLoading.clear();
     s.selected = e.currentTarget.dataset.task;
     s.tab = "plan";
     s.detail = null;
@@ -367,6 +386,45 @@ function bind() {
       s.notice = "无法访问剪贴板，请选择正文复制";
     }
     render();
+  });
+  on("[data-copy-turn]", "click", async (event) => {
+    const turnId =
+      event.currentTarget.closest("[data-turn-id]")?.dataset.turnId;
+    const turn = (s.detail?.turns || []).find((item) => item?.id === turnId);
+    const text = readable(turn);
+    try {
+      await navigator.clipboard.writeText(text);
+      s.notice = "本回合已复制";
+    } catch {
+      s.notice = "无法访问剪贴板，请选择正文复制";
+    }
+    render();
+  });
+  on("[data-media-id]", "click", async (event) => {
+    const mediaId = event.currentTarget.dataset.mediaId;
+    const media = (s.detail?.media || []).find((item) => item.id === mediaId);
+    if (!mediaId || !media || s.mediaLoading.has(mediaId)) return;
+    const epoch = s.mediaEpoch;
+    s.mediaLoading.add(mediaId);
+    render();
+    try {
+      const result = await window.codexAssistant.downloadMedia({ mediaId });
+      const url = URL.createObjectURL(
+        new Blob([result.bytes], { type: result.mimeType }),
+      );
+      if (epoch !== s.mediaEpoch) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      s.mediaSources.set(mediaId, url);
+    } catch (error) {
+      if (epoch === s.mediaEpoch) s.notice = error?.message || "媒体读取失败";
+    } finally {
+      if (epoch === s.mediaEpoch) {
+        s.mediaLoading.delete(mediaId);
+        render();
+      }
+    }
   });
   on("[data-history]", "click", () => void load(true));
   on("#message", "input", (e) => {

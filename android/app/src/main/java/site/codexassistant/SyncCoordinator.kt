@@ -102,7 +102,7 @@ class SyncCoordinator(context: Context) {
     internal suspend fun restoreServerRecord(archiveId: Long): TaskSnapshot =
         serverRecordApi.restore(archiveId)
 
-    internal suspend fun clearServerArchive() = serverRecordApi.clearArchive()
+    internal suspend fun clearServerArchive(): Int = serverRecordApi.clearArchive()
 
     internal suspend fun downloadMedia(media: MediaAttachment): ByteArray =
         mediaClient.download(media)

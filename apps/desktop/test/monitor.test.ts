@@ -61,6 +61,59 @@ it("preserves a concatenated outbox JSON file and refuses to reset its sequence"
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it("drops only stale-protocol pending payloads while preserving the device sequence", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-outbox-v3-"));
+  try {
+    const task: TaskSnapshot = {
+      id: "thread-v3",
+      title: "历史任务",
+      status: "completed",
+      runtimeStatus: "idle",
+      activeFlags: [],
+      freshness: "fresh",
+      source: "thread",
+      plan: [],
+      updatedAt: "2026-12-28T00:00:00.000Z",
+      changedAt: "2026-12-28T00:00:00.000Z",
+    };
+    await writeFile(
+      join(directory, "outbox.json"),
+      JSON.stringify({
+        deviceId: "test-device",
+        nextSequence: 43,
+        events: [
+          {
+            protocolVersion: "codex-assistant.v3",
+            deviceId: "test-device",
+            localSequence: 42,
+            occurredAt: task.updatedAt,
+            trace: { traceId: "a".repeat(32), spanId: "b".repeat(16) },
+            task,
+            fingerprint: "stale",
+          },
+        ],
+        fingerprints: { [task.id]: "stale" },
+      }) + "\n",
+    );
+    const monitor = await Monitor.create({
+      stateDirectory: directory,
+      apiUrl: "https://monitor.invalid",
+      token: "test",
+      deviceId: "test-device",
+      onTasks: () => {},
+    });
+    await monitor.stop();
+    expect(JSON.parse(await readFile(join(directory, "outbox.json"), "utf8"))).toMatchObject({
+      deviceId: "test-device",
+      nextSequence: 43,
+      events: [],
+      fingerprints: {},
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it("reprojects unchanged metadata, expires cached evidence on read failure, and uploads recovery and completion", async () => {
   const directory = await mkdtemp(join(tmpdir(), "codex-monitor-"));
   mock.path = join(directory, "rollout.jsonl");

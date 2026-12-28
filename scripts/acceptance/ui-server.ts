@@ -24,9 +24,13 @@ server.app.post('/acceptance/disconnect', async () => {
   for (const peer of server.app.websocketServer.clients) if (peer !== controllerSocket) peer.close(1013, 'Synthetic backpressure test');
   return { closed: true };
 });
-await server.app.listen({ host: '127.0.0.1', port: 33241 });
-await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v4', deviceId: 'synthetic', localSequence: 1, occurredAt: new Date().toISOString(), trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' }, task } });
+const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
 const pending = createInteraction({ id: 9, method: 'mcpServer/elicitation/request', params: { threadId: task.id, serverName: 'acceptance', mode: 'form', message: '选择本次验证范围', requestedSchema: { type: 'object', required: ['checks', 'note'], properties: { checks: { type: 'array', title: '验证范围', description: '可以选择多项', minItems: 2, items: { type: 'string', enum: ['连接', '设置', '消息'] } }, note: { type: 'string', title: '补充说明', description: '填写本次验证说明' } } } } })!;
+await server.app.listen({ host: '127.0.0.1', port: 33241 });
+const previewUpload = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/media', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-codex-media-name': encodeURIComponent('验收图片.png'), 'x-codex-media-type': 'image/png' }, payload: previewBytes });
+if (previewUpload.statusCode !== 201) throw new Error(`Synthetic media fixture upload failed: ${previewUpload.statusCode}`);
+const previewMedia = (previewUpload.json() as { media: Record<string, unknown> }).media;
+await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v4', deviceId: 'synthetic', localSequence: 1, occurredAt: new Date().toISOString(), trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' }, task } });
 const ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v4/stream');
 const send = (v: unknown) => ws.send(JSON.stringify(v));
 ws.on('open', () => send({ type: 'auth', protocolVersion: 'codex-assistant.v4', token }));
@@ -40,7 +44,7 @@ ws.on('message', async data => {
       send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: official.cancel ? 'cancelled' : 'submitted' });
     } catch { send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: 'failed', error: '请选择至少两项并填写说明' }); }
   }
-  if (m.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, turns: [{id:'synthetic-turn',status:'completed',items:[{type:'agentMessage',text:'合成验收摘要：连接、详情和消息回执可用。'}]}] });
+  if (m.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, turns: [{id:'synthetic-turn',status:'completed',items:[{type:'agentMessage',text:'合成验收摘要：连接、详情和消息回执可用。'}],mobileMedia:[previewMedia]}], media:[previewMedia] });
   if (m.type === 'send') send({ type: 'result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: 'started' });
 });
 console.log('Synthetic UI acceptance server ready on loopback port 33241');

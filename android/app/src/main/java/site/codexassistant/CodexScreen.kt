@@ -301,7 +301,10 @@ private fun TaskHome(
                             )
                         }
                     }
-                if (page == "settings")
+                // 设置的二级页面仍由同一个设置导航承载；不能落入任务工作台的默认分支。
+                // 之前这里只判断了根页面，点击“连接/通知/外观/关于”后 page 变成二级标识，
+                // Compose 随即把页面误渲染成任务列表，表现为“设置按钮都跳回任务”。
+                if (page in settingsPages)
                     SettingsPage(
                         page,
                         { page = it },
@@ -478,6 +481,12 @@ private fun TaskDetail(
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val result = state.results[task.id]
     val detail = state.details[task.id]
+    val turnMedia = remember(detail?.turns) { detail?.turns.orEmpty().flatMap(::mediaForTurn) }
+    val attachedMediaKeys = remember(turnMedia) { turnMedia.map(::mediaKey).toSet() }
+    val unassignedMedia =
+        remember(detail?.media, attachedMediaKeys) {
+            detail?.media.orEmpty().filterNot { mediaKey(it) in attachedMediaKeys }
+        }
     LaunchedEffect(result?.requestId, result?.status) {
         if (result?.status == "started" && result.requestId == sentRequestId) {
             if (draft == submittedDraft) draft = ""
@@ -608,18 +617,22 @@ private fun TaskDetail(
                 }
                 if (detail?.turns?.isEmpty() == true) item { Text("暂无回合摘要") }
                 items(detail?.turns ?: emptyList()) { turn ->
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Text(readableTurn(turn), Modifier.padding(12.dp))
+                    val attachments = remember(turn) { mediaForTurn(turn) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            TurnContent(readableTurn(turn), Modifier.padding(16.dp))
+                        }
+                        attachments.forEach { media -> MediaAttachmentCard(vm, media) }
                     }
                 }
-                if (!detail?.media.isNullOrEmpty()) {
+                if (unassignedMedia.isNotEmpty()) {
                     item {
-                        Text("附件与媒体", style = MaterialTheme.typography.titleMedium)
+                        Text("其他附件", style = MaterialTheme.typography.titleMedium)
                         HorizontalDivider()
                     }
                     items(
-                        detail?.media.orEmpty(),
-                        key = { it.id ?: "unavailable-${it.name}-${it.status}" },
+                        unassignedMedia,
+                        key = { mediaKey(it) },
                     ) { media ->
                         MediaAttachmentCard(vm, media)
                     }
@@ -706,20 +719,41 @@ private fun TaskDetail(
 private fun readableTurn(turn: JsonElement): String {
     val obj = turn as? JsonObject ?: return "此内容请在工作站查看"
     val status = (obj["status"] as? JsonPrimitive)?.contentOrNull
+    fun textValue(value: JsonElement?): String? {
+        when (value) {
+            is JsonPrimitive -> return value.contentOrNull?.takeIf { it.isNotBlank() }
+            is JsonArray -> return value.mapNotNull(::textValue).joinToString("\n").ifBlank { null }
+            is JsonObject -> {
+                textValue(value["text"])?.let {
+                    return it
+                }
+                textValue(value["content"])?.let {
+                    return it
+                }
+                textValue(value["summary"])?.let {
+                    return it
+                }
+            }
+            else -> Unit
+        }
+        return null
+    }
     val content =
         (obj["items"] as? JsonArray)
             ?.mapNotNull { item ->
                 val o = item as? JsonObject
                 if (
                     (o?.get("type") as? JsonPrimitive)?.contentOrNull in
-                        listOf("userMessage", "agentMessage", "assistantMessage")
+                        listOf(
+                            "userMessage",
+                            "agentMessage",
+                            "assistantMessage",
+                            "user_message",
+                            "agent_message",
+                            "assistant_message",
+                        )
                 ) {
-                    (o?.get("text") as? JsonPrimitive)?.contentOrNull
-                        ?: (o?.get("content") as? JsonArray)
-                            ?.mapNotNull {
-                                (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                            }
-                            ?.joinToString("\n")
+                    textValue(o?.get("text")) ?: textValue(o?.get("content"))
                 } else null
             }
             ?.joinToString("\n\n")
@@ -736,6 +770,27 @@ private fun readableTurn(turn: JsonElement): String {
         )
         .joinToString("\n")
 }
+
+/** 从该回合的数据投影中取出媒体，不把其他回合的附件误挂到当前正文。 */
+internal fun mediaForTurn(turn: JsonElement): List<MediaAttachment> =
+    ((turn as? JsonObject)?.get("mobileMedia") as? JsonArray).orEmpty().mapNotNull { value ->
+        val item = value as? JsonObject ?: return@mapNotNull null
+        val name = (item["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        val status = (item["status"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        MediaAttachment(
+            id = (item["id"] as? JsonPrimitive)?.contentOrNull,
+            name = name,
+            mimeType = (item["mimeType"] as? JsonPrimitive)?.contentOrNull,
+            byteLength = (item["byteLength"] as? JsonPrimitive)?.longOrNull,
+            expiresAt = (item["expiresAt"] as? JsonPrimitive)?.contentOrNull,
+            status = status,
+            reason = (item["reason"] as? JsonPrimitive)?.contentOrNull,
+        )
+    }
+
+internal fun mediaKey(media: MediaAttachment): String =
+    media.id?.let { "id:$it" }
+        ?: "unavailable:${media.name}:${media.reason.orEmpty()}:${media.mimeType.orEmpty()}:${media.byteLength ?: ""}"
 
 private fun freshnessLabel(value: String) =
     mapOf("fresh" to "近期采集", "stale" to "缓存", "unavailable" to "无法采集")[value] ?: value

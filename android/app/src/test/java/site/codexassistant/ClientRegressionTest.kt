@@ -17,10 +17,12 @@ class ClientRegressionTest {
     @Test
     fun secondaryPagesReturnToSettingsAndHideRootNavigation() {
         for (page in listOf("connection", "appearance", "notifications", "about")) {
+            assertTrue(page in settingsPages)
             assertFalse(showPrimaryNavigation(page, null, false))
             assertEquals("settings", parentPage(page))
             assertEquals("tasks", parentPage(parentPage(page)))
         }
+        assertTrue("settings" in settingsPages)
         assertTrue(showPrimaryNavigation("tasks", null, false))
         assertTrue(showPrimaryNavigation("settings", null, false))
         assertFalse(showPrimaryNavigation("tasks", "task-1", false))

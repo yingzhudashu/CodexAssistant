@@ -71,4 +71,31 @@ class ServerRecordApiTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun clearArchiveUsesTheServerArchiveEndpointAndParsesTheReceipt() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody("""{"accepted":true,"permanentlyDeleted":3}"""))
+            val api =
+                ServerRecordApi(
+                    { "test-token-value-0123456789" },
+                    { server.url("/").toString().trimEnd('/') },
+                    OkHttpClient(),
+                )
+
+            api.clearArchive()
+
+            val request = server.takeRequest()
+            assertEquals("DELETE", request.method)
+            assertEquals("/codex-assistant/api/v4/records/archive", request.path)
+            assertEquals(
+                "Bearer test-token-value-0123456789",
+                request.getHeader("Authorization"),
+            )
+        } finally {
+            server.shutdown()
+        }
+    }
 }

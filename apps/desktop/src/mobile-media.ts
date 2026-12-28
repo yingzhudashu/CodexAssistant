@@ -78,6 +78,12 @@ function safeName(value: string): string {
   return leaf || "附件";
 }
 
+function attachmentKey(item: MediaAttachment): string {
+  return "id" in item
+    ? `id:${item.id}`
+    : `unavailable:${item.name}:${item.reason}:${item.mimeType ?? ""}:${item.byteLength ?? ""}`;
+}
+
 function mediaType(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const type = value.toLowerCase();
@@ -142,15 +148,19 @@ export async function projectMobileDetail(
     name: string,
     mimeType: string,
     bytes: Buffer,
+    turnMedia: MediaAttachment[],
   ): Promise<MediaAttachment> {
-    if (media.length >= MAX_DETAIL_ITEMS)
-      return unavailable(name, "too_large", mimeType, bytes.length);
+    if (media.length >= MAX_DETAIL_ITEMS) {
+      const ref = unavailable(name, "too_large", mimeType, bytes.length);
+      attach(turnMedia, ref);
+      return ref;
+    }
     if (
       bytes.length > MAX_MEDIA_BYTES ||
       uploadedBytes + bytes.length > MAX_DETAIL_BYTES
     ) {
       const ref = unavailable(name, "too_large", mimeType, bytes.length);
-      addVisible(ref);
+      addVisible(ref, turnMedia);
       return ref;
     }
     const fingerprint = createHash("sha256")
@@ -158,7 +168,10 @@ export async function projectMobileDetail(
       .update(bytes)
       .digest("hex");
     const existing = fingerprints.get(fingerprint);
-    if (existing) return existing;
+    if (existing) {
+      attach(turnMedia, existing);
+      return existing;
+    }
     try {
       const ref = await upload(safeName(name), mimeType, bytes);
       if (ref.status !== "ready" || !("id" in ref) || !ref.id) {
@@ -168,11 +181,11 @@ export async function projectMobileDetail(
           mimeType,
           bytes.length,
         );
-        addVisible(failed);
+        addVisible(failed, turnMedia);
         return failed;
       }
       uploadedBytes += bytes.length;
-      addVisible(ref);
+      addVisible(ref, turnMedia);
       fingerprints.set(fingerprint, ref);
       return ref;
     } catch {
@@ -182,26 +195,35 @@ export async function projectMobileDetail(
         mimeType,
         bytes.length,
       );
-      addVisible(failed);
+      addVisible(failed, turnMedia);
       return failed;
     }
   }
 
-  function addVisible(ref: MediaAttachment): void {
+  function attach(target: MediaAttachment[], ref: MediaAttachment): void {
+    if (target.some((item) => attachmentKey(item) === attachmentKey(ref)))
+      return;
+    target.push(ref);
+  }
+
+  function addVisible(
+    ref: MediaAttachment,
+    turnMedia: MediaAttachment[],
+  ): void {
+    attach(turnMedia, ref);
     if (media.length >= MAX_DETAIL_ITEMS) return;
-    if (
-      "id" in ref &&
-      ref.id &&
-      media.some((item) => "id" in item && item.id === ref.id)
-    )
+    if (media.some((item) => attachmentKey(item) === attachmentKey(ref)))
       return;
     media.push(ref);
   }
 
-  async function project(value: unknown): Promise<unknown> {
+  async function project(
+    value: unknown,
+    turnMedia: MediaAttachment[],
+  ): Promise<unknown> {
     if (Array.isArray(value)) {
       const projected: unknown[] = [];
-      for (const item of value) projected.push(await project(item));
+      for (const item of value) projected.push(await project(item, turnMedia));
       return projected;
     }
     if (!value || typeof value !== "object") return value;
@@ -224,11 +246,18 @@ export async function projectMobileDetail(
         const local = await readLocal(object.path);
         copy.path = "[本地附件已安全处理中继]";
         if ("bytes" in local)
-          await addBytes(localName, local.mimeType, local.bytes);
-        else addVisible(unavailable(localName, local.unavailable, mimeType));
+          await addBytes(localName, local.mimeType, local.bytes, turnMedia);
+        else
+          addVisible(
+            unavailable(localName, local.unavailable, mimeType),
+            turnMedia,
+          );
       } catch {
         copy.path = "[本地附件无法读取]";
-        addVisible(unavailable(localName, "source_missing", mimeType));
+        addVisible(
+          unavailable(localName, "source_missing", mimeType),
+          turnMedia,
+        );
       }
     }
 
@@ -248,10 +277,11 @@ export async function projectMobileDetail(
               parsed?.tooLarge ? "too_large" : "unsupported",
               parsed?.mimeType,
             ),
+            turnMedia,
           );
         } else {
           copy[key] = "[媒体已安全中继]";
-          await addBytes(name, parsed.mimeType, parsed.bytes);
+          await addBytes(name, parsed.mimeType, parsed.bytes, turnMedia);
         }
       } else if (
         (key === "fileId" || key === "file_id") &&
@@ -260,14 +290,29 @@ export async function projectMobileDetail(
         copy[key] = "[Codex文件引用]";
         addVisible(
           unavailable(name === "附件" ? "Codex附件" : name, "unsupported"),
+          turnMedia,
         );
       } else if (!(LOCAL_MEDIA_TYPES.has(type) && key === "path")) {
-        copy[key] = await project(item);
+        copy[key] = await project(item, turnMedia);
       }
     }
     return copy;
   }
 
-  const projected = await project(turns);
+  // 附件引用放回所属回合，手机与桌面可以按原始阅读顺序展示；顶层 media
+  // 仍保留为索引，供旧的详情页和失配附件诊断使用。
+  const projected: unknown[] = [];
+  for (const turn of turns) {
+    const turnMedia: MediaAttachment[] = [];
+    const value = await project(turn, turnMedia);
+    projected.push(
+      turnMedia.length > 0 &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+        ? { ...(value as Record<string, unknown>), mobileMedia: turnMedia }
+        : value,
+    );
+  }
   return { turns: projected as unknown[], media };
 }

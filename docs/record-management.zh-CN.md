@@ -23,7 +23,7 @@
 - `GET /codex-assistant/api/v4/records/archive?limit=100&beforeId=<id>`：读取期内归档，按ID倒序分页。
 - `POST /codex-assistant/api/v4/records/archive/:archiveId/restore`：恢复并广播快照。
 - `DELETE /codex-assistant/api/v4/records/archive`：永久清空服务器回收站，不可恢复。
-- `POST /codex-assistant/api/v4/media` 与 `GET /codex-assistant/api/v4/media/:mediaId`：Bearer认证的小附件短时中继，不写入SQLite或磁盘。
+- `POST /codex-assistant/api/v4/media`、`GET /codex-assistant/api/v4/media/:mediaId` 与 `HEAD /codex-assistant/api/v4/media/:mediaId`：Bearer认证的小附件短时中继，不写入SQLite或磁盘。GET支持单段字节范围和206响应；无法满足的合法范围返回416，未支持的多段/非法范围按完整响应处理。
 
 所有服务端记录与媒体API只接受Bearer Token。服务器回收站分页最多每页500条；Android默认每页100条。HTTP媒体单项最大8 MiB，媒体MIME使用固定允许列表，服务端总缓存预算64 MiB/最多256项，30分钟到期清除；服务重启时内存缓存自然清空。服务器只中继附件，不将二进制塞入WS、SQLite任务快照或Trace。手机本地表和回收站是另一份持久数据，不能把WS快照当成本地备份。
 
@@ -35,9 +35,9 @@ Android“记录”页显式分成“手机”“手机回收站”“服务器�
 
 ## 手机媒体展示设计
 
-回合详情用v4协议附带媒体状态、显示名称、MIME类型、大小和不含本地路径的短时引用ID。工作站仅处理app-server明确类型化的data URI，或明确标记为localImage/localAudio/localVideo/localFile的本地附件；普通文本里的路径和任意外部URL不触发文件读取或网络抓取。支持图片、音频、视频、PDF、ZIP、JSON、TXT/MD、CSV；Android图片内联预览，音频/视频/文件交给系统应用打开。超过单项8 MiB、媒体源缺失、未知MIME或Codex仅给fileId而未提供内容时，手机显示具体原因并提示在工作站查看。
+回合详情用v4协议为每个所属回合附加`mobileMedia`引用；详情顶层`media`保留全量索引，客户端仅把没有回合归属的项目放入“其他附件”。每个引用包含状态、显示名称、MIME类型、大小和不含本地路径的短时ID。工作站仅处理app-server明确类型化的data URI，或明确标记为localImage/localAudio/localVideo/localFile的本地附件；普通文本里的路径和任意外部URL不触发文件读取或网络抓取。支持图片、音频、视频、PDF、ZIP、JSON、TXT/MD、CSV；Android通过Markwon 4.6.2和表格扩展显示Markdown标题、列表、引用、代码、表格与行内格式，图片使用受限尺寸采样后内联显示，视频使用Android原生VideoView，音频使用可暂停/拖动的原生MediaPlayer，其他文件经FileProvider交系统应用打开。桌面端使用图片、video和audio原生控件预览；超过单项8 MiB、媒体源缺失、未知MIME或Codex仅给fileId而未提供内容时，两端显示具体原因。
 
-工作站读取通过app-server返回的当前线程详情项，拒绝符号链接本身、未知MIME和超限文件。上传不使用Base64：每个对象以application/octet-stream上传，真实MIME经独立白名单头验证；同一detail最多20个附件和24 MiB。服务端校验Bearer、名称、MIME与8 MiB上限后仅保存在有限内存缓存。客户端以Bearer读取，校验媒体引用ID、MIME和长度；图片解码先检查尺寸、最多80百万像素并采样后显示。系统播放器需要时通过FileProvider获取短时本地缓存文件，不暴露文件系统路径。
+工作站读取通过app-server返回的当前线程详情项，拒绝符号链接本身、未知MIME和超限文件。上传不使用Base64：每个对象以application/octet-stream上传，真实MIME经独立白名单头验证；同一detail最多20个附件和24 MiB。服务端校验Bearer、名称、MIME与8 MiB上限后仅保存在有限内存缓存。GET支持HEAD检查和单段Range读取，媒体响应为`private, no-store`并声明`Accept-Ranges: bytes`；支持范围会核对边界，避免播放器因部分读取出现错位或越界。客户端以Bearer读取，校验媒体引用ID、MIME和长度；图片解码先检查尺寸、最多80百万像素并采样后显示。Android视频/音频播放时仅在应用缓存中保留按需下载的文件，离开回合后释放播放器；不暴露文件系统路径。
 
 ## 验收
 
@@ -45,7 +45,7 @@ Android“记录”页显式分成“手机”“手机回收站”“服务器�
 2. 服务端删除/清空在活动列表消失，回收站有期内记录；过期后不可恢复；恢复广播使各在线客户端重新显示。
 3. 删除中的工作站新事件不使服务端项复活；恢复后新事件正常进入。
 4. v6升级副本的设备、任务、任务事件字段/计数完整；迁移失败能恢复一致备份，且真实生产迁移前校验SQLite integrity和外键。
-5. 合成测试验证图片引用、字节完整性、Bearer鉴权、MIME和尺寸上限、缓存过期、手机端长度/type校验；Android图片预览和系统播放器需在模拟器/实机做UI验收。fileId附件若app-server没有可读payload，不伪造可下载内容。
+5. 合成测试验证每个附件仍关联到正确回合、跨回合重复媒体去重、未关联附件可达、图片/视频/音频预览按钮、字节完整性、Bearer鉴权、MIME和尺寸上限、HEAD/Range边界及手机端长度/type校验；Android播放器生命周期和不同OEM编解码需在模拟器/实机做UI验收。fileId附件若app-server没有可读payload，不伪造可下载内容。
 
 ## 版本与待办
 

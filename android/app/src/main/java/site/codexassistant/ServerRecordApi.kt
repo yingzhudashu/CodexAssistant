@@ -60,10 +60,13 @@ internal class ServerRecordApi(
         return response.task
     }
 
-    suspend fun clearArchive() {
-        request("DELETE", "/records/archive") {
-            wireJson.decodeFromString<RecordArchiveClearReceipt>(it)
-        }
+    suspend fun clearArchive(): Int {
+        val receipt =
+            request("DELETE", "/records/archive") {
+                wireJson.decodeFromString<RecordArchiveClearReceipt>(it)
+            }
+        check(receipt.accepted) { "服务器未确认清空回收站" }
+        return receipt.permanentlyDeleted
     }
 
     private suspend fun <T> request(method: String, path: String, decode: (String) -> T): T =

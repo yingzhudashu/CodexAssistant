@@ -43,6 +43,11 @@ contextBridge.exposeInMainWorld("codexAssistant", {
           "too_large" | "unsupported" | "source_missing" | "transfer_failed";
       }>;
     }>,
+  downloadMedia: (input: { mediaId: string }) =>
+    ipcRenderer.invoke("media.download", input) as Promise<{
+      mimeType: string;
+      bytes: Uint8Array;
+    }>,
   sendTaskMessage: (input: { threadId: string; text: string }) =>
     ipcRenderer.invoke("task.send", input) as Promise<{ status: string }>,
   checkUpdate: () =>
