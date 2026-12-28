@@ -32,7 +32,7 @@
 
 1. **Android Release 签名材料缺失**：未找到历史 keystore、storePassword、keyAlias、keyPassword，不能构建可覆盖旧 APK 的正式 `2.0.23/code26`，不能用新签名替代。
 2. **真实设备链路未覆盖**：未完成物理 Android/OEM 后台、息屏、电池、移动网络、真实媒体样本以及手机→服务器→Windows Desktop 真实消息写入。
-3. **Git 提交/推送状态**：本地提交 `67477db` 已完成；常规 HTTPS `git push` 三次均因 GitHub 连接被重置，随后使用已登录的 GitHub API 按同一父提交和同一完整源码树更新 `master`，远端提交为 `d8fda13ab459a66cf4991aef776624bf671659e8`。远端树 SHA 与本地 `HEAD` 树 SHA 均为 `3f2b644e9ef31b5c75df6cb70be78b7b5df84c8d`。
+3. **Git 提交/推送状态**：本地功能提交 `67477db`、最终证据提交 `a01fd91` 已完成；常规 HTTPS `git push` 三次均因 GitHub 连接被重置，随后使用已登录的 GitHub API 更新 `master`。当前远端最终提交为 `8bbdbacb412b3d461546dd52dbb1a381050d52fc`，远端树 SHA 与本地 `HEAD` 树 SHA 均为 `5e291b0607c7540c367795c5fd030b7d4407f533`。
 
 ## 下一步
 
