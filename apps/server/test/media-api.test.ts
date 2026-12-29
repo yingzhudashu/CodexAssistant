@@ -146,3 +146,37 @@ it("authenticates a small binary relay and keeps bytes out of persistent task st
   expect(malformed.statusCode).toBe(200);
   expect(Buffer.from(malformed.rawPayload)).toEqual(bytes);
 });
+
+it("reuses a repeated small JPEG instead of exhausting the short-lived media cache", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-media-repeat-"));
+  const server = await createApp({
+    databasePath: join(directory, "state.sqlite"),
+    accessToken: token,
+    logger: false,
+  });
+  cleanup.push(async () => {
+    await server.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  // 232,119 bytes matches the order of magnitude of the reported small screenshot.
+  const bytes = Buffer.alloc(232_119, 0x5a);
+  let mediaId = "";
+  for (let requestIndex = 0; requestIndex < 260; requestIndex++) {
+    const uploaded = await server.app.inject({
+      method: "POST",
+      url: "/codex-assistant/api/v4/media",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/octet-stream",
+        "x-codex-media-name": encodeURIComponent("screenshot.jpg"),
+        "x-codex-media-type": "image/jpeg",
+      },
+      payload: bytes,
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const receipt = uploaded.json() as { media: { id: string } };
+    if (!mediaId) mediaId = receipt.media.id;
+    expect(receipt.media.id).toBe(mediaId);
+  }
+});

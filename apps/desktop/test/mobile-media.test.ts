@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { projectMobileDetail } from "../src/mobile-media.js";
 
@@ -118,27 +119,74 @@ it("reads only regular typed local media under the small-file limit and handles 
   expect(JSON.stringify(result.turns)).not.toContain(filePath);
 });
 
-it.each([
-  ["MEDIA_RELAY_AUTH", "relay_auth"],
-  ["MEDIA_RELAY_REJECTED", "relay_rejected"],
-  ["MEDIA_RELAY_UNAVAILABLE", "relay_unavailable"],
-] as const)("keeps safe relay error category %s on the mobile attachment", async (message, errorCode) => {
+it("relays a typed local file URL and removes its workstation path from the mobile projection", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-mobile-file-url-"));
+  temporary.push(directory);
+  const filePath = join(directory, "screenshot.jpg");
+  const bytes = Buffer.alloc(232_119, 0x5a);
+  await writeFile(filePath, bytes);
+  const upload = vi.fn(
+    async (name: string, mimeType: string, payload: Buffer) => ({
+      id: "c".repeat(32),
+      name,
+      mimeType,
+      byteLength: payload.length,
+      expiresAt: "2026-12-28T12:00:00.000Z",
+      status: "ready" as const,
+    }),
+  );
+
   const result = await projectMobileDetail(
     [
       {
         type: "userMessage",
-        content: [{ type: "input_image", image_url: "data:image/png;base64,AQID" }],
+        content: [
+          { type: "input_image", image_url: pathToFileURL(filePath).href },
+          { type: "input_image", path: filePath },
+        ],
       },
     ],
-    async () => {
-      throw new Error(message);
-    },
+    upload,
   );
 
-  expect(result.media[0]).toMatchObject({
-    status: "unavailable",
-    reason: "transfer_failed",
-    errorCode,
+  expect(upload).toHaveBeenCalledOnce();
+  expect(upload).toHaveBeenCalledWith("screenshot.jpg", "image/jpeg", bytes);
+  expect(result.turns[0]).toMatchObject({
+    mobileMedia: [{ name: "screenshot.jpg", status: "ready" }],
+    content: [
+      { image_url: "[媒体已安全中继]" },
+      { path: "[本地附件已安全处理中继]" },
+    ],
   });
-  expect(JSON.stringify(result.turns)).not.toContain(message);
+  expect(JSON.stringify(result.turns)).not.toContain(filePath);
 });
+
+it.each([
+  ["MEDIA_RELAY_AUTH", "relay_auth"],
+  ["MEDIA_RELAY_REJECTED", "relay_rejected"],
+  ["MEDIA_RELAY_UNAVAILABLE", "relay_unavailable"],
+] as const)(
+  "keeps safe relay error category %s on the mobile attachment",
+  async (message, errorCode) => {
+    const result = await projectMobileDetail(
+      [
+        {
+          type: "userMessage",
+          content: [
+            { type: "input_image", image_url: "data:image/png;base64,AQID" },
+          ],
+        },
+      ],
+      async () => {
+        throw new Error(message);
+      },
+    );
+
+    expect(result.media[0]).toMatchObject({
+      status: "unavailable",
+      reason: "transfer_failed",
+      errorCode,
+    });
+    expect(JSON.stringify(result.turns)).not.toContain(message);
+  },
+);

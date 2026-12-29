@@ -105,3 +105,91 @@ it("keeps downloaded video and audio in the native media controls", async () => 
     '<audio controls preload="metadata" src="blob:audio"',
   );
 });
+
+it("removes only redundant platform attachment paths and keeps the user text", async () => {
+  const window = { renderRichText: (value: string) => `<p>${value}</p>` };
+  const context = createContext({ window, Intl, Date });
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/content-renderer.js", import.meta.url),
+      "utf8",
+    ),
+    context,
+  );
+  const renderer = runInContext("window.contentRenderer", context) as {
+    extractText: (turn: unknown) => string;
+  };
+  const text = [
+    "# Files mentioned by the user:",
+    "",
+    "## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg",
+    "Image attachment: true",
+    "",
+    "## My request:",
+    "Please inspect this screenshot and explain the error.",
+  ].join("\n");
+  const result = renderer.extractText({
+    items: [{ type: "userMessage", text }],
+    mobileMedia: [{ name: "screenshot.jpg", status: "ready" }],
+  });
+
+  expect(result).not.toContain("C:/Users/example/Temp");
+  expect(result).not.toContain("Image attachment: true");
+  expect(result).toContain("## My request:");
+  expect(result).toContain("Please inspect this screenshot");
+});
+
+it("keeps an attachment-looking block when it is not backed by projected media", async () => {
+  const window = { renderRichText: (value: string) => `<p>${value}</p>` };
+  const context = createContext({ window, Intl, Date });
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/content-renderer.js", import.meta.url),
+      "utf8",
+    ),
+    context,
+  );
+  const renderer = runInContext("window.contentRenderer", context) as {
+    extractText: (turn: unknown) => string;
+  };
+  const text = [
+    "# Files mentioned by the user:",
+    "## another.jpg: C:/Users/example/Temp/another.jpg",
+    "This is an ordinary note, not an attachment envelope.",
+  ].join("\n");
+  expect(
+    renderer.extractText({
+      items: [{ type: "userMessage", text }],
+      mobileMedia: [{ name: "wanted.jpg", status: "ready" }],
+    }),
+  ).toBe(text);
+});
+
+it("hides a structured attachment envelope even when relay metadata is unavailable", async () => {
+  const window = { renderRichText: (value: string) => `<p>${value}</p>` };
+  const context = createContext({ window, Intl, Date });
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/content-renderer.js", import.meta.url),
+      "utf8",
+    ),
+    context,
+  );
+  const renderer = runInContext("window.contentRenderer", context) as {
+    extractText: (turn: unknown) => string;
+  };
+  const text = [
+    "# Files mentioned by the user:",
+    "## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg",
+    "Image attachment: true",
+    "",
+    "Please inspect the screenshot.",
+  ].join("\n");
+  const result = renderer.extractText({
+    items: [{ type: "userMessage", text }],
+  });
+
+  expect(result).not.toContain("C:/Users/example/Temp");
+  expect(result).not.toContain("Image attachment: true");
+  expect(result).toContain("Please inspect the screenshot.");
+});

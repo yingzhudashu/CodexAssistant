@@ -58,8 +58,8 @@ internal fun TurnContent(
                 .usePlugin(
                     object : AbstractMarkwonPlugin() {
                         override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
-                            // Markdown链接由Markwon的LinkResolver分发到详情页内预览，
-                            // 不使用默认的外部Intent处理器，避免离开当前会话。
+                            // Markdown和裸链接交给详情页按类型路由：网页用系统浏览器，
+                            // 已中继文件交系统查看器，其它 scheme 默认拒绝。
                             builder.linkResolver { _, link -> currentOnLinkClick.value(link) }
                         }
 
@@ -97,14 +97,17 @@ internal fun TurnContent(
             if (view.tag != renderKey) {
                 renderer.setMarkdown(view, content)
                 // Markwon 只负责生成 URLSpan；TextView 默认没有触摸移动方法，
-                // 因而手机上会出现“蓝色但点不开”。补齐裸 URL 后用应用内预览处理，
-                // 避免跳到外部浏览器并失去当前详情上下文。
+                // 因而手机上会出现“蓝色但点不开”。补齐裸 URL 后交给安全链接路由，
+                // 让系统按网页、附件、邮件或电话号码类型打开对应应用。
                 view.movementMethod = LinkMovementMethod.getInstance()
                 view.linksClickable = true
                 // LinkifyCompat会清除已有URLSpan；先将Markwon Markdown链接改成应用回调，
                 // 再补裸URL，避免把Markdown链接标签变成不可点的普通文字。
                 replaceUrlSpans(view, linkColor) { url -> currentOnLinkClick.value(url) }
-                LinkifyCompat.addLinks(view, Linkify.WEB_URLS)
+                LinkifyCompat.addLinks(
+                    view,
+                    Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES or Linkify.PHONE_NUMBERS,
+                )
                 replaceUrlSpans(view, linkColor) { url -> currentOnLinkClick.value(url) }
                 view.tag = renderKey
             }

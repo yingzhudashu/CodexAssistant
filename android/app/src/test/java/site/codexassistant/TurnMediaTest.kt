@@ -8,6 +8,54 @@ import org.junit.Test
 
 class TurnMediaTest {
     @Test
+    fun hidesOnlyMetadataForAProjectedAttachmentAndKeepsTheUserRequest() {
+        val text =
+            """# Files mentioned by the user:
+
+## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg
+Image attachment: true
+
+## My request:
+Please inspect this screenshot and explain the error.
+"""
+
+        val result = stripAttachmentEnvelope(text, listOf("screenshot.jpg"))
+
+        assertTrue(!result.contains("C:/Users/example/Temp"))
+        assertTrue(!result.contains("Image attachment: true"))
+        assertTrue(result.contains("## My request:"))
+        assertTrue(result.contains("Please inspect this screenshot"))
+    }
+
+    @Test
+    fun doesNotHideLookalikeTextWhenTheAttachmentNameDoesNotMatch() {
+        val text =
+            """# Files mentioned by the user:
+## another.jpg: C:/Users/example/Temp/another.jpg
+This is an ordinary note, not an attachment envelope.
+"""
+
+        assertEquals(text, stripAttachmentEnvelope(text, listOf("wanted.jpg")))
+    }
+
+    @Test
+    fun hidesStructuredAttachmentEnvelopeEvenWhenRelayDidNotReturnMedia() {
+        val text =
+            """# Files mentioned by the user:
+## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg
+Image attachment: true
+
+Please inspect the screenshot.
+"""
+
+        val result = stripAttachmentEnvelope(text, emptyList())
+
+        assertTrue(!result.contains("C:/Users/example/Temp"))
+        assertTrue(!result.contains("Image attachment: true"))
+        assertTrue(result.contains("Please inspect the screenshot."))
+    }
+
+    @Test
     fun projectsReadyAndUnavailableAttachmentsOnlyFromTheirOwningTurn() {
         val first =
             Json.parseToJsonElement(

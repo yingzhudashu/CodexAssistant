@@ -30,11 +30,85 @@ function textValue(value) {
   return null;
 }
 
+function cleanAttachmentEnvelope(text, media) {
+  const names = new Set(
+    (Array.isArray(media) ? media : [])
+      .map((item) => String(item?.name || "").toLowerCase())
+      .filter(Boolean),
+  );
+  const lines = String(text || "").split(/\r?\n/);
+  const hidden = new Set();
+  let matched = false;
+  const header = /^\s{0,3}#{1,6}\s+files mentioned by the user:\s*$/i;
+  const imageFlag = /^\s*image attachment:\s*true\s*$/i;
+  const heading = /^\s{0,3}#{1,6}\s+/;
+  for (let index = 0; index < lines.length; index++) {
+    const file =
+      /^\s{0,3}#{1,6}\s+(.+?):\s*((?:[a-z]:[\\/]|file:\/\/|\/).+?)\s*$/i.exec(
+        lines[index] || "",
+      );
+    if (!file) continue;
+    const encodedName = String(file[2] || "")
+      .split(/[\\/]/)
+      .pop();
+    const pathName = encodedName
+      ? (() => {
+          try {
+            return decodeURIComponent(
+              encodedName.replace(/\+/g, "%2B"),
+            ).toLowerCase();
+          } catch {
+            return encodedName.toLowerCase();
+          }
+        })()
+      : undefined;
+    let imageFlagIndex = -1;
+    for (
+      let next = index + 1;
+      next < Math.min(lines.length, index + 4);
+      next++
+    ) {
+      if (imageFlag.test(lines[next] || "")) {
+        imageFlagIndex = next;
+        break;
+      }
+      if ((lines[next] || "").trim() && !heading.test(lines[next] || "")) break;
+    }
+    if (!pathName || (!names.has(pathName) && imageFlagIndex < 0)) continue;
+    matched = true;
+    hidden.add(index);
+    if (imageFlagIndex >= 0) hidden.add(imageFlagIndex);
+    for (let prior = index - 1; prior >= Math.max(0, index - 4); prior--) {
+      if (header.test(lines[prior] || "")) {
+        hidden.add(prior);
+        break;
+      }
+    }
+    for (
+      let next = index + 1;
+      next < Math.min(lines.length, index + 5);
+      next++
+    ) {
+      if (imageFlag.test(lines[next] || "")) {
+        hidden.add(next);
+        break;
+      }
+      if ((lines[next] || "").trim() && !/^\s*$/.test(lines[next] || "")) break;
+    }
+  }
+  if (!matched) return text;
+  return lines
+    .filter((_, index) => !hidden.has(index))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function extractText(turn) {
   if (!turn || typeof turn !== "object") return "";
   const object = turn;
   const items = Array.isArray(object.items) ? object.items : [object];
-  return items
+  const body = items
     .filter((item) => {
       if (!item || typeof item !== "object") return false;
       const type = String(item.type || "");
@@ -43,6 +117,7 @@ function extractText(turn) {
     .map(textValue)
     .filter(Boolean)
     .join("\n\n");
+  return cleanAttachmentEnvelope(body, object.mobileMedia);
 }
 
 function formatTime(value) {

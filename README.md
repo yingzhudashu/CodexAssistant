@@ -2,7 +2,7 @@
 
 Windows 工作站采集 Codex 任务进度，经过脱敏、持久化 outbox 和 HTTPS 上传，由 Fastify/SQLite 服务保存，再以 WebSocket 同步给 Android。Windows 和 Android 均支持执行计划、回合摘要、消息发送、结构化交互、连接设置及主题切换。
 
-发布状态：**已发布**。当前版本为 Windows **2.0.29**、Android **2.0.27**（Android versionCode **30**）；服务器下载清单已同步这两个版本。协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。本轮修复手机发送遇到旧管道时的安全重发现、附件中继错误分类与重试、Android 应用内链接预览及轻量文本附件本地预览；专用 AVD 和 Electron 合成验收通过。物理 Android/OEM 全链路仍需要设备条件，不能用模拟器结果替代。
+发布状态：**已发布**。当前版本为 Windows **2.0.29**、Android **2.0.27**（Android versionCode **30**）；服务器下载清单已同步这两个版本。协议 `codex-assistant.v4`，SQLite schema 为 **7**，根工作区、服务端、协议包仍为 2.0.0。已发布版本包含手机发送安全重发现、附件中继错误分类与重试、轻量文本附件本地预览；工作树另有尚未发布的前端候选，已将附件冗余包装清理、文件路径安全中继与按类型链接路由纳入源码和测试。物理 Android/OEM 全链路仍需要设备条件，不能用模拟器结果替代。
 
 当前工作副本包含 Windows 依赖维护（Electron 44.13.3、electron-builder 27.0.0-alpha.18、ws 8.23.4、semver 7.8.6）、Android 记录生命周期/媒体中继/快照同步和Markwon原生Markdown/表格渲染，以及 Codex 当前 `codex-app-tools-<UUID>` 管道发现修复。官方 npm registry 的生产依赖和全量依赖审计均为 0 项；待上游稳定版可验证后继续升级打包链。
 

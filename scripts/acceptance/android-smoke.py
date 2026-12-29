@@ -35,10 +35,20 @@ def click(text):
 
 def click_occurrence(text, index):
     """点击同名控件中的指定项；用于详情页的标签、标题和提交按钮同名场景。"""
+    deadline = time.time() + 15
     target = d(text=text)
-    if not target.wait(timeout=5):
+    while time.time() < deadline:
+        if target.count > index:
+            break
         target = d(textContains=text)
-    assert target.wait(timeout=10), text
+        if target.count > index:
+            break
+        # TurnContent uses one native TextView for the status prefix and the
+        # linked label; allow a short recompose window before declaring it absent.
+        target = d(textContains=f"回合完成 {text}")
+        if target.count > index:
+            break
+        time.sleep(.25)
     assert target.count > index, f'missing accessibility occurrence {index}: {text}'
     target[index].click()
 def contains(text):
@@ -46,12 +56,14 @@ def contains(text):
 
 def scroll_to(text):
     """只滚动详情列表寻找控件，避免把页面级 Back 误用为收起输入法。"""
-    target = d(textContains=text)
-    if not target.wait(timeout=2):
-        scroller = d(scrollable=True)[-1]
-        assert scroller.exists, f'no scroll container for {text}'
-        scroller.scroll.toEnd(max_swipes=20)
-    assert target.wait(timeout=10), text
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        target = d(textContains=text)
+        if target.count:
+            return
+        d.swipe_ext('up', scale=.4)
+        time.sleep(.25)
+    assert d(textContains=text).count, text
 def edit_connection():
     """将当前应用指向本轮 UI 合成服务；兼容首次安装和已有配置。"""
     if d(text='继续编辑').exists:
@@ -121,11 +133,22 @@ try:
     click('复制摘要'); contains('合成验收摘要')
     report['detail'] = True
     scroll_to('打开测试页面')
-    click('打开测试页面')
-    assert d(text='127.0.0.1').wait(timeout=10), 'HTTP(S) link must open in the in-app preview'
-    assert d.app_current()['package'] == PACKAGE, 'link preview must not leave the Android app'
-    click('关闭')
-    report['inAppLink'] = True
+    click_occurrence('打开测试页面', 0)
+    external_package = None
+    for _ in range(50):
+        current = d.app_current()['package']
+        if current != PACKAGE:
+            external_package = current
+            break
+        time.sleep(.2)
+    assert external_package, 'HTTP(S) link must open outside the Android app'
+    # The system browser can keep a blank tab after back on an AVD; foreground
+    # the app explicitly instead of treating browser task-stack behavior as a
+    # product failure.
+    d.app_start(PACKAGE)
+    time.sleep(.5)
+    assert d.app_current()['package'] == PACKAGE, 'app must remain launchable after external link'
+    report['externalLink'] = True
     scroll_to('验收图片.png')
     assert d(text='image/png · 70 B').exists, 'inline media metadata'
     assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'

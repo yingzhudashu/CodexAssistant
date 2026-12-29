@@ -44,6 +44,22 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal suspend fun openMediaWithSystemApp(
+    context: android.content.Context,
+    vm: CodexViewModel,
+    media: MediaAttachment,
+): java.io.File {
+    require(media.status == "ready") { "此附件目前无法在手机打开" }
+    val file = vm.saveMedia(media)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.media-files", file)
+    val intent =
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, media.mimeType ?: "application/octet-stream")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(intent, "打开附件"))
+    return file
+}
+
 @Composable
 internal fun MediaAttachmentCard(
     vm: CodexViewModel,
@@ -67,19 +83,8 @@ internal fun MediaAttachmentCard(
             error = null
             loading = true
             try {
-                val file = cachedFile ?: vm.saveMedia(media)
+                val file = openMediaWithSystemApp(context, vm, media)
                 cachedFile = file
-                val uri =
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.media-files",
-                        file,
-                    )
-                val intent =
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, mimeType.ifBlank { "application/octet-stream" })
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                context.startActivity(Intent.createChooser(intent, "打开附件"))
             } catch (failure: ActivityNotFoundException) {
                 error = "手机没有可以打开此类附件的应用。"
             } catch (failure: Exception) {

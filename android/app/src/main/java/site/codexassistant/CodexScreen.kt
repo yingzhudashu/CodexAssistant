@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 private val CodexLight =
@@ -500,11 +501,13 @@ private fun TaskDetail(
     modifier: Modifier,
     close: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val linkScope = rememberCoroutineScope()
     var tab by rememberSaveable(task.id) { mutableIntStateOf(0) }
     var draft by rememberSaveable(task.id) { mutableStateOf("") }
     var sentRequestId by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
     var submittedDraft by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
-    var linkPreviewUrl by remember(task.id) { mutableStateOf<String?>(null) }
+    var linkNotice by remember(task.id) { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val result = state.results[task.id]
     val detail = state.details[task.id]
@@ -652,6 +655,12 @@ private fun TaskDetail(
                         TextButton({ vm.loadDetail(task.id) }) { Text("重试读取") }
                     }
                 }
+                linkNotice?.let { message ->
+                    item {
+                        Text(message, color = MaterialTheme.colorScheme.error)
+                        TextButton({ linkNotice = null }) { Text("关闭提示") }
+                    }
+                }
                 if (detail?.turns?.isEmpty() == true) item { Text("暂无回合摘要") }
                 items(detail?.turns ?: emptyList()) { turn ->
                     val attachments = remember(turn) { mediaForTurn(turn) }
@@ -660,7 +669,56 @@ private fun TaskDetail(
                             TurnContent(
                                 readableTurn(turn),
                                 Modifier.padding(16.dp),
-                                onLinkClick = { linkPreviewUrl = it },
+                                onLinkClick = { raw ->
+                                    when (val destination = resolveTurnLink(raw, attachments)) {
+                                        is TurnLinkDestination.Web -> runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse(destination.url),
+                                                    )
+                                                )
+                                            }
+                                                .onFailure { linkNotice = "无法打开网页，请检查手机是否有可用浏览器。" }
+                                        is TurnLinkDestination.Email -> runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_SENDTO,
+                                                        android.net.Uri.parse(destination.uri),
+                                                    )
+                                                )
+                                            }
+                                                .onFailure { linkNotice = "手机没有可用的邮件应用。" }
+                                        is TurnLinkDestination.Phone -> runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_DIAL,
+                                                        android.net.Uri.parse(destination.uri),
+                                                    )
+                                                )
+                                            }
+                                                .onFailure { linkNotice = "手机没有可用的拨号应用。" }
+                                        is TurnLinkDestination.Attachment ->
+                                            if (destination.media.status != "ready") {
+                                                linkNotice = "此附件尚未传输到手机，请先重试附件。"
+                                            } else {
+                                                linkNotice = null
+                                                linkScope.launch {
+                                                    try {
+                                                        openMediaWithSystemApp(
+                                                            context,
+                                                            vm,
+                                                            destination.media,
+                                                        )
+                                                    } catch (failure: Exception) {
+                                                        linkNotice = failure.message ?: "无法打开附件。"
+                                                    }
+                                                }
+                                            }
+                                        TurnLinkDestination.Unsupported ->
+                                            linkNotice = "此链接类型暂不支持，或对应文件尚未传输到手机。"
+                                    }
+                                },
                             )
                         }
                         attachments.forEach { media ->
@@ -757,9 +815,6 @@ private fun TaskDetail(
                 }
             }
         }
-        linkPreviewUrl?.let { url ->
-            InAppLinkPreview(url = url, onDismiss = { linkPreviewUrl = null })
-        }
     }
 }
 
@@ -780,11 +835,18 @@ private fun readableTurn(turn: JsonElement): String {
                 textValue(value["summary"])?.let {
                     return it
                 }
+                textValue(value["body"])?.let {
+                    return it
+                }
+                textValue(value["message"])?.let {
+                    return it
+                }
             }
             else -> Unit
         }
         return null
     }
+    val attachmentNames = mediaForTurn(turn).map { it.name }
     val content =
         (obj["items"] as? JsonArray)
             ?.mapNotNull { item ->
@@ -804,6 +866,7 @@ private fun readableTurn(turn: JsonElement): String {
                 } else null
             }
             ?.joinToString("\n\n")
+            ?.let { stripAttachmentEnvelope(it, attachmentNames) }
     return listOfNotNull(
             status?.let {
                 mapOf(

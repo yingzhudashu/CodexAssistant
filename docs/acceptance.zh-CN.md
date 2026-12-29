@@ -2,7 +2,7 @@
 
 ## 结论
 
-截至 2026-12-29，本轮功能改动、文档、自动化测试、客户端发布和服务端部署均已完成验收。Node 全量测试 114 项、Android 单测 45 项、Electron smoke 和 Android 合成 AVD 全链路均通过；服务器已发布 Windows `2.0.29` 与 Android `2.0.27/code30`。Android Release 证书与历史版本一致，Windows 安装器未签名。Android 应用内链接、图片/文本本地预览、附件失败重试和消息发送/草稿保护均有模拟器证据。物理 Android/OEM、息屏/电池/移动网络仍需设备条件，不能把模拟器结果写成真机验收。
+截至 2026-12-29，本轮功能改动、文档、自动化测试、客户端发布和服务端部署均已完成验收。此前已发布基线为 Node 114 项、Android 45 项；本次源代码候选新增媒体、文本清理和链接路由测试，Node 已达 119 项、Android 已达 50 项。服务器仍保持 Windows `2.0.29` 与 Android `2.0.27/code30`，本次候选尚未重新发布。Android Release 证书与历史版本一致，Windows 安装器未签名。物理 Android/OEM、息屏/电池/移动网络仍需设备条件，不能把模拟器结果写成真机验收。
 
 本页只记录可复核事实。合成服务、模拟器和本机性能不等同于生产 SLA；指定的“测试会话”验收只证明本机 Codex app-tools 写入，不代替手机链路。
 
@@ -33,7 +33,7 @@
 | 检查 | 结果 |
 |---|---|
 | `npm run build` | 通过 |
-| `npm test` | 28 个文件、114 项通过 |
+| `npm test` | 28 个文件、119 项通过 |
 | `npm run check:format` | 通过 |
 | `npm run check:docs` | 16 个 Markdown；链接、版本、协议、schema 一致 |
 | `npm run check:privacy` | 通过；检查 235 个索引文件。二进制资产和未知秘密格式仍需人工复核 |
@@ -43,7 +43,7 @@
 | `npm audit` | 0 项漏洞 |
 | `npm run test:ui` | 通过，`errors=[]`；搜索命中高亮/空结果、发送接受/失败草稿保留、附件自动本地缓存/预览/清理均通过；1000 条列表刷新约 `86.54 ms`（不是输入延迟或真实设备指标） |
 | `electron-builder --win nsis` | `2.0.29` 构建通过、未签名；121,466,093 B；SHA-256 `1d67c4d7a3978474bcb9594438fe4ea232d7828ac09a5c0c639c18a4e477f79d` |
-| Android Gradle 质量门 | Kotlin 格式、45 项单测（0 失败）、Debug APK、lint 均通过；本轮 Release APK 也通过构建与签名校验 |
+| Android Gradle 质量门 | Kotlin 格式、50 项单测（0 失败）、Debug APK、lint 均通过；Release APK 仍沿用已发布候选，未因本次源代码改动重新发布 |
 | Android Release | `2.0.27` / `versionCode=30`，APK v2 签名；2,397,041 B；SHA-256 `1db94ef9111debc8967d07197e0268099ac5247f8193de62f1e4b7aa57bd3331`；历史证书 SHA-256 `70583e1c9f036ded3d63227b1b354218a0bb47d9fb6cbc3f88841078dad45cda` |
 
 ## 性能与稳定性
@@ -85,10 +85,17 @@
 ## 2026-12-29 本轮前端与中继修复验收
 
 - 桌面端新增搜索结果数量、空结果原因和标题/项目/状态的安全文本高亮；详情打开后将小附件保存为本地 Blob 再预览。Electron smoke 的 `searchResults`、`mediaAutoLocal`、`mediaPreview`、`mediaCleanup` 均为 `true`，消息回执/超时草稿保护及 1000 项渲染也通过。
-- Android 媒体卡片显示名称、类型、大小，并在可见详情中自动保存图片/视频/音频/轻量文本到应用缓存后再渲染；Markdown/裸 URL 在应用内预览。发送回执区分工作站接受与任务完成，未确认时保留草稿并提示核实摘要。45 项 Android 单测、Kotlin 格式、Debug/Release 构建和 lint 通过。
-- Android 全链路合成 AVD smoke 已通过，`artifacts/acceptance/android-smoke.json` 的 `interaction/detail/inAppLink/mediaPreview/attachmentRetry/sendAccepted/draft/completed` 均为 `true`；验证应用内 URL 预览、图片/文本附件本地预览、传输失败重试入口、消息回执和失败草稿保留。验收后已卸载 Debug 包、关闭合成服务与 AVD，没有触碰真实 Codex 会话或生产用户消息。Release APK 从 `2.0.25/code28` 原位升级到 `2.0.27/code30`，安装数据未清除，签名证书与历史版本一致。
+- Android 媒体卡片显示名称、类型、大小，并在可见详情中自动保存图片/视频/音频/轻量文本到应用缓存后再渲染；Markdown/裸 URL 按类型交系统浏览器、邮件/拨号应用或本地附件查看器。发送回执区分工作站接受与任务完成，未确认时保留草稿并提示核实摘要。50 项 Android 单测、Kotlin 格式、Debug/Release 基线构建和 lint 通过。
+- Android 全链路合成 AVD smoke 已通过，旧版 AVD 记录中的 `interaction/detail/inAppLink/mediaPreview/attachmentRetry/sendAccepted/draft/completed` 记录的是旧应用内预览行为；本次链接路由改为系统浏览器，候选需要重新运行合成 AVD 后再更新该记录。验收后已卸载 Debug 包、关闭合成服务与 AVD，没有触碰真实 Codex 会话或生产用户消息。Release APK 从 `2.0.25/code28` 原位升级到 `2.0.27/code30`，安装数据未清除，签名证书与历史版本一致。
 - `npm test` 为 28 个测试文件/114 项通过；Electron smoke `errors=[]`、消息/搜索/媒体/清理与窄窗检查通过，1000 项列表耗时约 86.5 ms。`npm run build`、format/docs/privacy/design、13 屏/31 动作/59 图设计规格校验通过；privacy 检查 235 个索引文件。Windows 安装器覆盖本机 `2.0.29` 退出码 `0`；服务器已发布两个新客户端包，公网完整下载哈希核验通过。
 - 测试生成的旧临时签名 APK 与 manifest 已从 `%TEMP%\codexassistant-frontend-acceptance` 删除并复核不存在。本轮没有“100 倍”量化依据，也未声称物理设备/OEM 测试已完成。
+
+## 本次源代码候选（尚未发布）
+
+- 已按截图修复：隐藏与已中继附件完全匹配的 `Files mentioned by the user`/本机路径/`Image attachment` 包装，保留真正的用户正文。
+- 扩展媒体投影：识别 `file://` 和 `input_image/input_audio/input_video/input_file` 的本机小附件，安全中继到手机；服务端对重复同内容媒体复用短时引用，避免刷新后缓存耗尽。
+- 链接按类型处理：HTTP(S) 交系统浏览器；`mailto:` 交邮件应用；`tel:` 交拨号应用；文件路径只允许匹配同回合已中继附件后保存到本地并交系统查看器；危险 scheme 拒绝。
+- 已完成 Node 119 项、Android 50 项、Android Debug 构建和 lint；本次尚未重新构建 Release、更新服务器清单、部署服务器或覆盖本机安装。
 
 ## 复现入口
 

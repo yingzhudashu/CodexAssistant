@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, open } from "node:fs/promises";
 import { basename, extname, isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { MediaAttachment } from "@codex-assistant/protocol";
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
@@ -40,12 +41,18 @@ const MEDIA_URL_KEYS = new Set([
   "audioUrl",
   "video_url",
   "videoUrl",
+  "file_url",
+  "fileUrl",
 ]);
 const LOCAL_MEDIA_TYPES = new Set([
   "localImage",
   "localAudio",
   "localVideo",
   "localFile",
+  "input_image",
+  "input_audio",
+  "input_video",
+  "input_file",
 ]);
 
 type Upload = (
@@ -145,6 +152,23 @@ async function readLocal(path: string): Promise<LocalRead> {
   }
 }
 
+function localMediaPath(value: string): string | undefined {
+  if (value.startsWith("file:")) {
+    try {
+      const url = new URL(value);
+      if (
+        url.protocol !== "file:" ||
+        (url.hostname && url.hostname.toLowerCase() !== "localhost")
+      )
+        return undefined;
+      return fileURLToPath(url);
+    } catch {
+      return undefined;
+    }
+  }
+  return isAbsolute(value) ? value : undefined;
+}
+
 /** 只把官方线程详情中明确类型化的数据 URI/本地媒体项转成短时服务端引用。 */
 export async function projectMobileDetail(
   turns: unknown[],
@@ -210,6 +234,26 @@ export async function projectMobileDetail(
     }
   }
 
+  async function addLocalPath(
+    path: string,
+    turnMedia: MediaAttachment[],
+  ): Promise<void> {
+    const localName = safeName(path);
+    const mimeType = MIME_BY_EXTENSION[extname(path).toLowerCase()];
+    try {
+      const local = await readLocal(path);
+      if ("bytes" in local)
+        await addBytes(localName, local.mimeType, local.bytes, turnMedia);
+      else
+        addVisible(
+          unavailable(localName, local.unavailable, mimeType),
+          turnMedia,
+        );
+    } catch {
+      addVisible(unavailable(localName, "source_missing", mimeType), turnMedia);
+    }
+  }
+
   function attach(target: MediaAttachment[], ref: MediaAttachment): void {
     if (target.some((item) => attachmentKey(item) === attachmentKey(ref)))
       return;
@@ -250,25 +294,8 @@ export async function projectMobileDetail(
             : "附件";
 
     if (LOCAL_MEDIA_TYPES.has(type) && typeof object.path === "string") {
-      const localName = safeName(object.path);
-      const mimeType = MIME_BY_EXTENSION[extname(object.path).toLowerCase()];
-      try {
-        const local = await readLocal(object.path);
-        copy.path = "[本地附件已安全处理中继]";
-        if ("bytes" in local)
-          await addBytes(localName, local.mimeType, local.bytes, turnMedia);
-        else
-          addVisible(
-            unavailable(localName, local.unavailable, mimeType),
-            turnMedia,
-          );
-      } catch {
-        copy.path = "[本地附件无法读取]";
-        addVisible(
-          unavailable(localName, "source_missing", mimeType),
-          turnMedia,
-        );
-      }
+      copy.path = "[本地附件已安全处理中继]";
+      await addLocalPath(object.path, turnMedia);
     }
 
     for (const [key, item] of Object.entries(object)) {
@@ -293,6 +320,20 @@ export async function projectMobileDetail(
           copy[key] = "[媒体已安全中继]";
           await addBytes(name, parsed.mimeType, parsed.bytes, turnMedia);
         }
+      } else if (
+        MEDIA_URL_KEYS.has(key) &&
+        typeof item === "string" &&
+        localMediaPath(item)
+      ) {
+        copy[key] = "[媒体已安全中继]";
+        await addLocalPath(localMediaPath(item)!, turnMedia);
+      } else if (
+        MEDIA_URL_KEYS.has(key) &&
+        typeof item === "string" &&
+        item.startsWith("file:")
+      ) {
+        copy[key] = "[媒体无法在手机中预览]";
+        addVisible(unavailable(name, "unsupported"), turnMedia);
       } else if (
         (key === "fileId" || key === "file_id") &&
         /(image|audio|video|file)/i.test(type)
