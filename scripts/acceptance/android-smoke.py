@@ -117,11 +117,7 @@ try:
     report['detail'] = True
     scroll_to('验收图片.png')
     assert d(text='image/png · 70 B').exists, 'inline media metadata'
-    contains('按需加载；点击预览或打开后才会读取附件。')
-    assert d(text='加载图片预览').wait(timeout=5), 'image must wait for explicit user action'
-    assert not d(description='验收图片.png').exists, 'image must not download before user action'
-    report['mediaDeferredUntilTap'] = True
-    click('加载图片预览')
+    assert d(text='已保存到本机缓存，可离线查看。').wait(timeout=10), 'media must be cached locally'
     assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'
     assert not d(text='其他附件').exists, 'attached media must not be repeated in the shelf'
     d.screenshot(str(out/'android-media.png'))
@@ -138,7 +134,7 @@ try:
     ime = d.shell('dumpsys input_method').output
     if 'mInputShown=true' in ime or 'mShowRequested=true' in ime:
         d.press('back')
-        assert d(text='返回任务列表').wait(timeout=5), 'detail page closed while hiding IME'
+        assert d(text='‹ 返回').wait(timeout=5), 'detail page closed while hiding IME'
     d(scrollable=True)[-1].scroll.toEnd(max_swipes=20)
     send_button = d(text='发送消息')[2]
     assert send_button.exists, 'message send action'

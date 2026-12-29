@@ -257,6 +257,7 @@ private fun TaskHome(
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("all") }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val selected = state.tasks.find { it.id == selectedId }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(!keyboardOpen && (page != "tasks" || selectedId != null)) {
@@ -331,13 +332,29 @@ private fun TaskHome(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 item {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("任务", style = MaterialTheme.typography.titleLarge)
+                                            Text(
+                                                "${rowsCount(state.tasks, query, filter)} · ${connectionSummary(state)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        TextButton({ filtersOpen = !filtersOpen }) {
+                                            Text(if (filtersOpen) "收起筛选" else "筛选")
+                                        }
+                                    }
                                     if (state.backgroundSyncStatus == "unavailable")
-                                        Text(backgroundSyncSummary(state))
-                                    Text("任务工作台", style = MaterialTheme.typography.headlineSmall)
-                                    Text(
-                                        connectionSummary(state),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                        Text(
+                                            backgroundSyncSummary(state),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
                                 }
                                 item {
                                     OutlinedTextField(
@@ -348,20 +365,21 @@ private fun TaskHome(
                                         singleLine = true,
                                     )
                                 }
-                                item {
-                                    Row(
-                                        Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        taskStatusFilters.forEach { (id, label) ->
-                                            FilterChip(
-                                                filter == id,
-                                                { filter = id },
-                                                label = { Text(label) },
-                                            )
+                                if (filtersOpen || filter != "all")
+                                    item {
+                                        Row(
+                                            Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            taskStatusFilters.forEach { (id, label) ->
+                                                FilterChip(
+                                                    filter == id,
+                                                    { filter = id },
+                                                    label = { Text(label) },
+                                                )
+                                            }
                                         }
                                     }
-                                }
                                 if (query.isNotEmpty() || filter != "all")
                                     item {
                                         TextButton({
@@ -466,6 +484,14 @@ private fun TaskCard(task: TaskSnapshot, selected: Boolean, onClick: () -> Unit)
     }
 }
 
+private fun rowsCount(tasks: List<TaskSnapshot>, query: String, filter: String): String {
+    val matched = tasks.count {
+        (filter == "all" || it.status == filter) &&
+            (query.isBlank() || "${it.title} ${it.projectName.orEmpty()}".contains(query, true))
+    }
+    return if (matched == tasks.size) "$matched 项" else "$matched / ${tasks.size} 项"
+}
+
 @Composable
 private fun TaskDetail(
     vm: CodexViewModel,
@@ -498,8 +524,23 @@ private fun TaskDetail(
         modifier.fillMaxHeight().imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(close) { Text("返回任务列表") }
-        Text(task.title, style = MaterialTheme.typography.headlineSmall)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(close, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("‹ 返回") }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(task.title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                task.projectName?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusPill(statusLabel(task.status), taskStatusColor(task.status))
             StatusPill(freshnessLabel(task.freshness), freshnessColor(task.freshness))
@@ -530,8 +571,7 @@ private fun TaskDetail(
 
             if (tab == 0) {
                 item {
-                    Text("任务概览", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
+                    Text("当前进展", style = MaterialTheme.typography.titleMedium)
                 }
                 task.goal?.let {
                     item {
@@ -600,10 +640,6 @@ private fun TaskDetail(
                         }
                     }
                 }
-                item {
-                    Text("回合摘要", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
-                }
                 if (task.id in state.loadingDetails)
                     item {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -649,12 +685,8 @@ private fun TaskDetail(
                 }
             } else {
                 item {
-                    Text("发送消息", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
-                }
-                item {
                     Text(
-                        "消息直接发送至对应 Codex 会话。运行期间可继续发送；选择请求会显示在上方。",
+                        "发送到当前 Codex 会话。发送失败时草稿会保留，不会自动重复执行。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

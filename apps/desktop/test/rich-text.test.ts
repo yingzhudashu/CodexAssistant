@@ -25,3 +25,23 @@ it("renders closed code fences and tables while escaping HTML and dangerous link
   expect(html).not.toContain('href="javascript:');
   expect(html).toContain('<span class="rich-math">x+y</span>');
 });
+
+it("turns ordinary markdown and bare HTTPS URLs into externally handled links", async () => {
+  const window: {
+    markdownit: typeof MarkdownIt;
+    renderRichText?: (text: string) => string;
+  } = { markdownit: MarkdownIt };
+  runInContext(
+    await readFile(
+      new URL("../src/renderer/rich-text.js", import.meta.url),
+      "utf8",
+    ),
+    createContext({ window }),
+  );
+  const html = window.renderRichText!(
+    "[文档](https://example.com/docs) https://example.com/image.png",
+  );
+  expect((html.match(/data-external-link="true"/g) || []).length).toBe(2);
+  expect(html).toContain('href="https://example.com/docs"');
+  expect(html).toContain('href="https://example.com/image.png"');
+});

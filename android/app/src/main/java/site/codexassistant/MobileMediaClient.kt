@@ -69,6 +69,10 @@ internal class MobileMediaClient(
             val directory = File(context.applicationContext.cacheDir, "media")
             check(directory.exists() || directory.mkdirs()) { "无法创建手机媒体缓存" }
             val target = File(directory, id)
+            // 同一个媒体引用在滚动、重组或重新进入详情页时复用已校验的本地文件，
+            // 避免重复占用带宽和解码资源；长度不匹配才会重新下载。
+            if (target.isFile && media.byteLength != null && target.length() == media.byteLength)
+                return@withContext target
             val bytes = download(media)
             FileOutputStream(target).use { stream ->
                 stream.write(bytes)

@@ -88,7 +88,7 @@ function renderMedia(media, source, loading = false) {
   if (media?.status !== "ready" || !media?.id)
     return `<div class="media-unavailable"><strong>${name}</strong><span>${escContent(mediaReason(media))}</span></div>`;
   if (!source)
-    return `<button class="media-load" data-media-id="${escContent(media.id)}" aria-label="加载附件 ${name}" ${loading ? 'disabled aria-busy="true"' : ""}><span class="media-kind">${mediaKind(media)}</span><strong>${name}</strong><small>${loading ? "正在读取内容…" : `点击加载预览 · ${escContent(media.mimeType || "附件")} · ${formatBytes(media.byteLength)}`}</small></button>`;
+    return `<button class="media-load" data-media-id="${escContent(media.id)}" aria-label="加载附件 ${name}" ${loading ? 'disabled aria-busy="true"' : ""}><span class="media-kind">${mediaKind(media)}</span><strong>${name}</strong><small>${loading ? "正在保存到本机…" : `准备本机预览 · ${escContent(media.mimeType || "附件")} · ${formatBytes(media.byteLength)}`}</small></button>`;
   const kind = mediaKind(media);
   if (kind === "image")
     return `<figure class="media-figure"><img loading="lazy" src="${escContent(source)}" alt="${name}"><figcaption>${name} · ${formatBytes(media.byteLength)}</figcaption></figure>`;

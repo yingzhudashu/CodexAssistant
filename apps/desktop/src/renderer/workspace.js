@@ -336,7 +336,57 @@ async function load(more = false) {
     if (s.epoch === epoch) {
       s.loading = false;
       render();
+      // 详情打开后立即把小附件读入本地 Blob，正文不再依赖远端链接；
+      // 按详情顺序串行读取，避免同时打开多个大文件造成内存尖峰。
+      void preloadMedia();
     }
+  }
+}
+async function loadMedia(mediaId) {
+  if (!mediaId || s.mediaSources.has(mediaId) || s.mediaLoading.has(mediaId))
+    return;
+  const media =
+    (s.detail?.media || []).find((item) => item.id === mediaId) ||
+    (s.detail?.turns || [])
+      .flatMap((turn) =>
+        Array.isArray(turn?.mobileMedia) ? turn.mobileMedia : [],
+      )
+      .find((item) => item.id === mediaId);
+  if (!media || media.status !== "ready") return;
+  const epoch = s.mediaEpoch;
+  s.mediaLoading.add(mediaId);
+  render();
+  try {
+    const result = await window.codexAssistant.downloadMedia({ mediaId });
+    const url = URL.createObjectURL(
+      new Blob([result.bytes], { type: result.mimeType }),
+    );
+    if (epoch !== s.mediaEpoch) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    s.mediaSources.set(mediaId, url);
+  } catch (error) {
+    if (epoch === s.mediaEpoch) s.notice = error?.message || "媒体读取失败";
+  } finally {
+    if (epoch === s.mediaEpoch) {
+      s.mediaLoading.delete(mediaId);
+      render();
+    }
+  }
+}
+async function preloadMedia() {
+  const ids = [
+    ...(s.detail?.media || []),
+    ...(s.detail?.turns || []).flatMap((turn) =>
+      Array.isArray(turn?.mobileMedia) ? turn.mobileMedia : [],
+    ),
+  ]
+    .filter((item) => item?.status === "ready" && typeof item.id === "string")
+    .map((item) => item.id);
+  for (const id of [...new Set(ids)]) {
+    if (s.selected === null) return;
+    await loadMedia(id);
   }
 }
 function bind() {
@@ -428,31 +478,19 @@ function bind() {
     }
     render();
   });
+  on(".rich-text a[data-external-link]", "click", async (event) => {
+    event.preventDefault();
+    const href = event.currentTarget.href;
+    try {
+      await window.codexAssistant.openExternalLink(href);
+    } catch (error) {
+      s.notice = error?.message || "无法打开链接";
+      render();
+    }
+  });
   on("[data-media-id]", "click", async (event) => {
     const mediaId = event.currentTarget.dataset.mediaId;
-    const media = (s.detail?.media || []).find((item) => item.id === mediaId);
-    if (!mediaId || !media || s.mediaLoading.has(mediaId)) return;
-    const epoch = s.mediaEpoch;
-    s.mediaLoading.add(mediaId);
-    render();
-    try {
-      const result = await window.codexAssistant.downloadMedia({ mediaId });
-      const url = URL.createObjectURL(
-        new Blob([result.bytes], { type: result.mimeType }),
-      );
-      if (epoch !== s.mediaEpoch) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      s.mediaSources.set(mediaId, url);
-    } catch (error) {
-      if (epoch === s.mediaEpoch) s.notice = error?.message || "媒体读取失败";
-    } finally {
-      if (epoch === s.mediaEpoch) {
-        s.mediaLoading.delete(mediaId);
-        render();
-      }
-    }
+    void loadMedia(mediaId);
   });
   on("[data-history]", "click", () => void load(true));
   on("#message", "input", (e) => {

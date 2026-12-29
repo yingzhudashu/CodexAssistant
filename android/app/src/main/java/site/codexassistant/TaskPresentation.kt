@@ -42,6 +42,8 @@ fun sendReceiptLabel(status: String, error: String?): String =
             buildString {
                 append("工作站未确认是否收到。")
                 if (!error.isNullOrBlank()) append("原因：$error。")
+                if (error?.contains("工作站未连接") == true || error?.contains("Codex Desktop") == true)
+                    append("请保持电脑端 Codex Desktop 运行，并等待连接恢复后重试。")
                 append("草稿已保留；请先刷新回合摘要核实，避免重复发送。")
             }
         else -> error ?: status

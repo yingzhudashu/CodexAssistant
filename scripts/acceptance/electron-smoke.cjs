@@ -7,7 +7,7 @@ const directory = mkdtempSync(join(tmpdir(), 'codex-electron-acceptance-'));
 app.setPath('userData', directory);
 const artifact = resolve('artifacts/acceptance');
 mkdirSync(artifact, { recursive: true });
-const report = { preload: false, settings: false, interaction: false, dark: false, focusContrast: false, trayIcon: false, searchResults: false, sendAccepted: false, failureDraft: false, editDraft: false, stableDom: false, markdown: false, mediaAttached: false, mediaDeferredUntilTap: false, mediaPreview: false, mediaCleanup: false, largeList: false, compact: false, errors: [] };
+const report = { preload: false, settings: false, interaction: false, dark: false, focusContrast: false, trayIcon: false, searchResults: false, sendAccepted: false, failureDraft: false, editDraft: false, stableDom: false, markdown: false, mediaAttached: false, mediaAutoLocal: false, mediaPreview: false, mediaCleanup: false, largeList: false, compact: false, errors: [] };
 app.whenReady().then(async () => {
   const tasks = [{ id: 'synthetic-thread', title: '验收示例任务', status: 'needs_action', freshness: 'fresh', runtimeStatus: 'idle', activeFlags: [], plan: [], updatedAt: new Date().toISOString(), changedAt: new Date().toISOString() }];
   const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
@@ -105,11 +105,10 @@ app.whenReady().then(async () => {
     const markdownFixture = '```js\nconst x = "<script>";\n```\n\n**结束**\n\n|列|值|\n|---|---|\n|一|二|\n\n<script>alert(1)</script>';
     report.markdown = await win.webContents.executeJavaScript(`(()=>{const el=document.createElement('div');el.innerHTML=window.renderRichText(${JSON.stringify(markdownFixture)});return el.querySelectorAll('pre').length===1 && el.querySelectorAll('pre code').length===1 && !!el.querySelector('strong') && !el.querySelector('pre strong') && !!el.querySelector('table') && !el.querySelector('script')})()`);
     await win.webContents.executeJavaScript("document.querySelector('[data-page=tasks]').click();document.querySelector('[data-task]').click();document.querySelector('[data-tab=history]').click()");
-    await check('document.querySelectorAll(".turn-document [data-media-id]").length === 1 && !document.querySelector(".media-shelf") && !document.querySelector(".turn-document .media-figure img")');
-    report.mediaDeferredUntilTap = await win.webContents.executeJavaScript('document.querySelector(".turn-document [data-media-id]").getAttribute("aria-label") === "加载附件 验收图片.png" && document.querySelector(".turn-document [data-media-id]").innerText.includes("70 B")');
-    report.mediaAttached = true;
-    await win.webContents.executeJavaScript('document.querySelector(".turn-document [data-media-id]").click()');
+    await check('document.querySelectorAll(".turn-document [data-media-id]").length === 1 && !document.querySelector(".media-shelf")');
     await check('document.querySelector(".turn-document .media-figure img")?.src.startsWith("blob:") && document.querySelector(".turn-document .media-figure img").complete && document.querySelector(".turn-document .media-figure img").naturalWidth === 1');
+    report.mediaAutoLocal = await win.webContents.executeJavaScript('document.querySelector(".turn-document .media-figure img").src.startsWith("blob:") && document.querySelector(".turn-document [data-media-id]") === null');
+    report.mediaAttached = true;
     report.mediaPreview = await win.webContents.executeJavaScript('document.querySelector(".turn-document .media-figure img").complete && document.querySelector(".turn-document .media-figure img").naturalWidth === 1');
     writeFileSync(join(artifact, 'windows-media.png'), (await win.webContents.capturePage()).toPNG());
     await win.webContents.executeJavaScript('document.querySelector("[data-close]").click()');

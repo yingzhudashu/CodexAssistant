@@ -89,7 +89,7 @@ const MAX_OUTBOX_EVENTS = 5_000;
 const MAX_FINGERPRINTS = 10_000;
 const RPC_CONCURRENCY = 8;
 export const DESKTOP_HOST_UNAVAILABLE_MESSAGE =
-  "工作站 Codex Desktop 未连接，请打开并保持 Codex Desktop 运行后重试";
+  "工作站已连接服务，但本机 Codex Desktop 消息通道未就绪；请保持 Codex Desktop 运行后重试";
 export const DESKTOP_SEND_REJECTED_MESSAGE =
   "Codex Desktop 未接受此消息，请稍后重试";
 export const SEND_FAILED_MESSAGE =

@@ -234,6 +234,20 @@ function registerIpc(): void {
       throw new Error("MEDIA_ID_INVALID");
     return monitor.downloadMedia((input as { mediaId: string }).mediaId);
   });
+  ipcMain.handle("link.openExternal", async (event, input: unknown) => {
+    assertTrustedSender(event);
+    if (typeof input !== "string") throw new Error("EXTERNAL_LINK_INVALID");
+    let url: URL;
+    try {
+      url = new URL(input);
+    } catch {
+      throw new Error("EXTERNAL_LINK_INVALID");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:")
+      throw new Error("EXTERNAL_LINK_INVALID");
+    await shell.openExternal(url.toString());
+    return { opened: true };
+  });
   ipcMain.handle("task.send", async (event, input: unknown) => {
     assertTrustedSender(event);
     if (!monitor || !input || typeof input !== "object")

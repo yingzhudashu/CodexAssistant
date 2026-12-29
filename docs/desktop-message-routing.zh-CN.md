@@ -8,11 +8,11 @@ Android → 已认证 WebSocket → 服务端唯一工作站控制器 → Monito
 
 本机证据为 2026-12-27 对当前 Codex Desktop 的只读命名管道和 `tools/list` 检查：现行发送工具暴露在 `codex-app-tools-<UUID>` 管道中，namespace 为 `codex_app`，工具名为 `send_message_to_thread`，必需参数为 `threadId` 和 `prompt`。该本机接口非公开稳定 API；上线验收必须验证实际 Desktop 版本。
 
-2026-12-28 用户指定唯一测试会话“测试会话”并明确允许测试发送。该会话通过精确标题只读匹配且唯一后，先由本机 Codex app 工具完成一次验收；随后本项目 `CodexDesktopHost` 也通过当前 app-tools 管道对该会话执行一次验收，目标回合完成并回复“已收到”。两次测试均未自动重发。项目宿主的新增 `callerSource=codex` 和 `hostId=local` 已由第二次实测覆盖。该项验证本机 Desktop Host 写入及接收，不证明手机→服务器→Windows Desktop 转发链路，也未操作物理手机。
+2026-12-29 用户指定唯一测试会话“测试会话”并明确允许测试发送。该会话通过精确标题只读匹配且唯一后，先由本机 Codex app 工具完成一次验收；随后本项目 `CodexDesktopHost` 也通过当前 app-tools 管道对该会话执行一次验收，目标回合完成并回复“已收到”。两次测试均未自动重发。项目宿主的新增 `callerSource=codex` 和 `hostId=local` 已由第二次实测覆盖。该项验证本机 Desktop Host 写入及接收，不证明手机→服务器→Windows Desktop 转发链路，也未操作物理手机。
 
 ## 本机协议
 
-枚举当前 Windows 用户可访问的 `codex-app-tools-<UUID>` 命名管道，以 `tools/list` 检查 namespace=`codex_app`、name=`send_message_to_thread`。旧 `codex-browser-use-*` 是不同用途的管道，不作为发送宿主。匹配不依赖枚举顺序：只有一个匹配者才能发送；多个匹配者明确报错，避免发给错误实例。无匹配者显示“工作站 Codex Desktop 未连接，请打开并保持 Codex Desktop 运行后重试”。不增加管道配置项。
+枚举当前 Windows 用户可访问的 `codex-app-tools-<UUID>` 命名管道，以 `tools/list` 检查 namespace=`codex_app`、name=`send_message_to_thread`。旧 `codex-browser-use-*` 是不同用途的管道，不作为发送宿主。匹配不依赖枚举顺序：只有一个匹配者才能发送；多个匹配者明确报错，避免发给错误实例。无匹配者会在最多 4 次、间隔 500 ms 的只读发现窗口内等待；仍无匹配者才显示“工作站已连接服务，但本机 Codex Desktop 消息通道未就绪；请保持 Codex Desktop 运行后重试”。不增加管道配置项。
 
 帧为 4 字节小端长度加 UTF-8 JSON-RPC 2.0；单帧最多 8 MiB。连接和只读发现请求各最多 2 秒；消息调用最多 10 秒。并发请求共享连接 Promise，以数值 RPC id 关联回复，处理分片、连续帧、无效 JSON、超长响应、断开与关闭。发现完成后关闭非选中连接；停止 Monitor 关闭全部连接。
 

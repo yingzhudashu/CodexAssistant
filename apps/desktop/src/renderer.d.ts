@@ -37,6 +37,7 @@ declare global {
         mimeType: string;
         bytes: Uint8Array;
       }>;
+      openExternalLink(url: string): Promise<{ opened: boolean }>;
       sendTaskMessage(input: {
         threadId: string;
         text: string;

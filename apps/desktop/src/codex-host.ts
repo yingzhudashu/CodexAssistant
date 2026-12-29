@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 
 const execFileAsync = promisify(execFile);
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+const HOST_DISCOVERY_ATTEMPTS = 4;
+const HOST_DISCOVERY_DELAY_MS = 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -253,51 +255,58 @@ export class CodexDesktopHost {
     if (this.#pipe) return this.#pipe;
     if (this.#discovering) return this.#discovering;
     this.#discovering = (async () => {
-      const candidates = await this.candidates();
-      const matches = (
-        await Promise.all(
-          [...new Set(candidates)].map(async (path) => {
-            if (this.#closed) return undefined;
-            const pipe = new NativeHostPipe(path);
-            this.#connections.add(pipe);
-            try {
-              const result = await pipe.request(
-                "tools/list",
-                { threadStartKind: "all" },
-                2_000,
-              );
-              if (
-                record(result) &&
-                Array.isArray(result.tools) &&
-                result.tools.some(
-                  (tool) =>
-                    record(tool) &&
-                    tool.name === "send_message_to_thread" &&
-                    tool.namespace === "codex_app",
+      for (let attempt = 0; attempt < HOST_DISCOVERY_ATTEMPTS; attempt++) {
+        const candidates = await this.candidates();
+        const matches = (
+          await Promise.all(
+            [...new Set(candidates)].map(async (path) => {
+              if (this.#closed) return undefined;
+              const pipe = new NativeHostPipe(path);
+              this.#connections.add(pipe);
+              try {
+                const result = await pipe.request(
+                  "tools/list",
+                  { threadStartKind: "all" },
+                  2_000,
+                );
+                if (
+                  record(result) &&
+                  Array.isArray(result.tools) &&
+                  result.tools.some(
+                    (tool) =>
+                      record(tool) &&
+                      tool.name === "send_message_to_thread" &&
+                      tool.namespace === "codex_app",
+                  )
                 )
-              )
-                return pipe;
-            } catch {
-              /* Only discovery is read-only. A write is never retried. */
-            }
+                  return pipe;
+              } catch {
+                /* Only discovery is read-only. A write is never retried. */
+              }
+              pipe.close();
+              this.#connections.delete(pipe);
+              return undefined;
+            }),
+          )
+        ).filter((pipe): pipe is NativeHostPipe => Boolean(pipe));
+        if (matches.length > 1 || this.#closed) {
+          for (const pipe of matches) {
             pipe.close();
             this.#connections.delete(pipe);
-            return undefined;
-          }),
-        )
-      ).filter((pipe): pipe is NativeHostPipe => Boolean(pipe));
-      if (matches.length !== 1 || this.#closed) {
-        for (const pipe of matches) {
-          pipe.close();
-          this.#connections.delete(pipe);
+          }
+          throw new Error(
+            matches.length > 1
+              ? "CODEX_DESKTOP_HOST_AMBIGUOUS"
+              : "CODEX_DESKTOP_HOST_UNAVAILABLE",
+          );
         }
-        throw new Error(
-          matches.length > 1
-            ? "CODEX_DESKTOP_HOST_AMBIGUOUS"
-            : "CODEX_DESKTOP_HOST_UNAVAILABLE",
-        );
+        if (matches.length === 1) return (this.#pipe = matches[0]);
+        if (attempt + 1 < HOST_DISCOVERY_ATTEMPTS)
+          await new Promise((resolve) =>
+            setTimeout(resolve, HOST_DISCOVERY_DELAY_MS),
+          );
       }
-      return (this.#pipe = matches[0]);
+      throw new Error("CODEX_DESKTOP_HOST_UNAVAILABLE");
     })();
     try {
       return await this.#discovering;

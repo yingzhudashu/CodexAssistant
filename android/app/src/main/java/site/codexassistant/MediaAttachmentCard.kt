@@ -47,8 +47,6 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
     var error by remember(media.id) { mutableStateOf<String?>(null) }
     var cachedFile by remember(media.id) { mutableStateOf<java.io.File?>(null) }
     var retry by remember(media.id) { mutableIntStateOf(0) }
-    // 详情页可能含多个大附件；只在用户点预览后触发网络读取。
-    var requested by remember(media.id, media.status) { mutableStateOf(false) }
     val mimeType = media.mimeType.orEmpty()
 
     fun openWithSystemApp() {
@@ -78,16 +76,18 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
         }
     }
 
-    LaunchedEffect(media.id, media.status, mimeType, retry, requested) {
-        if (media.status != "ready" || !requested) return@LaunchedEffect
+    // 附件进入详情页后直接落到手机缓存，再从本地文件渲染，避免依赖蓝色远端链接。
+    // LazyColumn 只会为可见内容创建卡片，因此不会一次性下载整份历史记录。
+    LaunchedEffect(media.id, media.status, mimeType, retry) {
+        if (media.status != "ready") return@LaunchedEffect
         loading = true
         error = null
         try {
+            val file = vm.saveMedia(media)
+            cachedFile = file
             if (mimeType.startsWith("image/")) {
-                bitmap = vm.downloadMedia(media).let(::decodePreview)
+                bitmap = decodePreview(file)
                 if (bitmap == null) error = "图片格式或尺寸不适合手机预览，请在工作站查看。"
-            } else if (mimeType.startsWith("video/") || mimeType.startsWith("audio/")) {
-                cachedFile = vm.saveMedia(media)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -114,7 +114,7 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             )
             if (media.status == "ready") {
                 Text(
-                    "按需加载；点击预览或打开后才会读取附件。",
+                    if (cachedFile != null) "已保存到本机缓存，可离线查看。" else "正在准备本机缓存…",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -128,10 +128,6 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                             contentScale = ContentScale.Fit,
                         )
-                    !requested ->
-                        OutlinedButton(onClick = { requested = true }) {
-                            Text("加载图片预览")
-                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(
@@ -145,10 +141,6 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             } else if (media.status == "ready" && mimeType.startsWith("video/")) {
                 when {
                     cachedFile != null -> VideoPreview(context, cachedFile!!, ::openWithSystemApp)
-                    !requested ->
-                        OutlinedButton(onClick = { requested = true }) {
-                            Text("加载视频预览")
-                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(
@@ -171,10 +163,6 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                             ),
                             ::openWithSystemApp,
                         )
-                    !requested ->
-                        OutlinedButton(onClick = { requested = true }) {
-                            Text("加载音频预览")
-                        }
                     loading -> CircularProgressIndicator()
                     error != null -> {
                         Text(
@@ -190,7 +178,7 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                     onClick = ::openWithSystemApp,
                     enabled = !loading,
                 ) {
-                    Text(if (loading) "正在下载…" else "打开附件")
+                    Text(if (loading) "正在保存…" else "打开附件")
                 }
                 error?.let {
                     Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
@@ -361,9 +349,9 @@ private fun formatDuration(milliseconds: Int): String {
     return "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
-private fun decodePreview(bytes: ByteArray): Bitmap? {
+private fun decodePreview(file: java.io.File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
     if (
         bounds.outWidth <= 0 ||
             bounds.outHeight <= 0 ||
@@ -374,10 +362,8 @@ private fun decodePreview(bytes: ByteArray): Bitmap? {
     while (
         bounds.outWidth / sampleSize > 2048 || bounds.outHeight / sampleSize > 2048
     ) sampleSize *= 2
-    return BitmapFactory.decodeByteArray(
-        bytes,
-        0,
-        bytes.size,
+    return BitmapFactory.decodeFile(
+        file.absolutePath,
         BitmapFactory.Options().apply { inSampleSize = sampleSize },
     )
 }

@@ -1,5 +1,7 @@
 package site.codexassistant
 
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
 import android.widget.TextView
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -8,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.text.util.LinkifyCompat
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.core.MarkwonTheme
@@ -76,6 +79,11 @@ internal fun TurnContent(text: String, modifier: Modifier = Modifier) {
             // LazyColumn滚动时可能触发重组；内容未变时跳过Markdown重解析。
             if (view.tag != renderKey) {
                 renderer.setMarkdown(view, content)
+                // Markwon 只负责生成 URLSpan；TextView 默认没有触摸移动方法，
+                // 因而手机上会出现“蓝色但点不开”。启用系统链接处理，并补齐正文中的裸 URL。
+                view.movementMethod = LinkMovementMethod.getInstance()
+                view.linksClickable = true
+                LinkifyCompat.addLinks(view, Linkify.WEB_URLS)
                 view.tag = renderKey
             }
         },

@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld("codexAssistant", {
       mimeType: string;
       bytes: Uint8Array;
     }>,
+  openExternalLink: (url: string) =>
+    ipcRenderer.invoke("link.openExternal", url) as Promise<{
+      opened: boolean;
+    }>,
   sendTaskMessage: (input: { threadId: string; text: string }) =>
     ipcRenderer.invoke("task.send", input) as Promise<{ status: string }>,
   checkUpdate: () =>
