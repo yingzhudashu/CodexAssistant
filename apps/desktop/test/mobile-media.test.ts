@@ -108,7 +108,37 @@ it("reads only regular typed local media under the small-file limit and handles 
   );
 
   expect(result.media).toMatchObject([
-    { name: "test.png", status: "unavailable", reason: "transfer_failed" },
+    {
+      name: "test.png",
+      status: "unavailable",
+      reason: "transfer_failed",
+      errorCode: "relay_unavailable",
+    },
   ]);
   expect(JSON.stringify(result.turns)).not.toContain(filePath);
+});
+
+it.each([
+  ["MEDIA_RELAY_AUTH", "relay_auth"],
+  ["MEDIA_RELAY_REJECTED", "relay_rejected"],
+  ["MEDIA_RELAY_UNAVAILABLE", "relay_unavailable"],
+] as const)("keeps safe relay error category %s on the mobile attachment", async (message, errorCode) => {
+  const result = await projectMobileDetail(
+    [
+      {
+        type: "userMessage",
+        content: [{ type: "input_image", image_url: "data:image/png;base64,AQID" }],
+      },
+    ],
+    async () => {
+      throw new Error(message);
+    },
+  );
+
+  expect(result.media[0]).toMatchObject({
+    status: "unavailable",
+    reason: "transfer_failed",
+    errorCode,
+  });
+  expect(JSON.stringify(result.turns)).not.toContain(message);
 });

@@ -195,6 +195,7 @@ data class MediaAttachment(
     val expiresAt: String? = null,
     val status: String,
     val reason: String? = null,
+    val errorCode: String? = null,
 )
 
 @Serializable

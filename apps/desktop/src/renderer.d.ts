@@ -31,6 +31,7 @@ declare global {
           status: "ready" | "unavailable";
           reason?:
             "too_large" | "unsupported" | "source_missing" | "transfer_failed";
+          errorCode?: "relay_unavailable" | "relay_rejected" | "relay_auth";
         }>;
       }>;
       downloadMedia(input: { mediaId: string }): Promise<{

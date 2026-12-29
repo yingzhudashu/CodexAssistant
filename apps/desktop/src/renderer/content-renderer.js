@@ -65,6 +65,12 @@ function mediaKind(media) {
 }
 
 function mediaReason(media) {
+  if (media?.errorCode === "relay_auth")
+    return "服务器拒绝了附件中继认证，请重新连接后刷新摘要";
+  if (media?.errorCode === "relay_rejected")
+    return "服务器未接受此附件，请检查格式或大小后刷新摘要";
+  if (media?.errorCode === "relay_unavailable")
+    return "附件中继暂时不可用，请刷新摘要重试";
   return (
     {
       too_large: "文件超过预览上限",

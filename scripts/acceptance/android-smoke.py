@@ -58,15 +58,20 @@ def edit_connection():
         click('继续编辑')
     if d(text='首次连接').exists:
         return
+    if d(text='‹ 返回').exists:
+        click('‹ 返回')
     # 已有配置时，先从任务页进入设置，再进入连接诊断编辑页。
-    if d(text='任务工作台').exists:
+    if not d(textContains='连接与诊断').exists and d(text='任务').exists:
         click('设置')
     # 设置根页使用完整可访问标签；只按子串点击会命中不可点击的 Text 节点，
     # 在部分 Compose/UiAutomator 版本中不会触发外层卡片的点击事件。
-    if d(text='查看连接与诊断  ›').exists:
-        d(text='查看连接与诊断  ›').click()
-    elif d(textContains='连接与诊断').exists:
-        d(textContains='连接与诊断').click()
+    diagnostic = d(text='查看连接与诊断  ›')
+    if not diagnostic.exists:
+        diagnostic = d(textContains='连接与诊断')
+    if diagnostic.exists:
+        # 入口卡片的 click 语义放在父节点；点击可见文字中心触发父级。
+        bounds = diagnostic.info['bounds']
+        d.click((bounds['left'] + bounds['right']) // 2, (bounds['top'] + bounds['bottom']) // 2)
     if d(text='编辑连接').exists:
         # Compose 将可点击语义放在外层卡片，Text 节点本身不可点击；
         # 以可访问文本的中心坐标触发其父级点击区域，兼容不同 UiAutomator 版本。
@@ -82,7 +87,7 @@ def configure_connection():
     d(className='android.widget.EditText', instance=0).set_text('http://127.0.0.1:33241')
     d(className='android.widget.EditText', instance=1).set_text('synthetic-acceptance-token')
     click('保存并连接')
-    assert d(text='任务工作台').wait(timeout=15)
+    assert d(text='移动端验收任务').wait(timeout=15), 'synthetic task should be available after connection'
 try:
     dismiss_system_dialog()
     if d.app_current()['package'] != PACKAGE:
@@ -115,13 +120,24 @@ try:
     click('回合摘要'); click('刷新摘要'); scroll_to('合成验收摘要')
     click('复制摘要'); contains('合成验收摘要')
     report['detail'] = True
+    scroll_to('打开测试页面')
+    click('打开测试页面')
+    assert d(text='127.0.0.1').wait(timeout=10), 'HTTP(S) link must open in the in-app preview'
+    assert d.app_current()['package'] == PACKAGE, 'link preview must not leave the Android app'
+    click('关闭')
+    report['inAppLink'] = True
     scroll_to('验收图片.png')
     assert d(text='image/png · 70 B').exists, 'inline media metadata'
-    assert d(text='已保存到本机缓存，可离线查看。').wait(timeout=10), 'media must be cached locally'
     assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'
+    assert d(textContains='本地文本附件预览成功。').wait(timeout=10), 'local text attachment preview'
+    assert not d(text='已保存到本机缓存，可离线查看。').exists, 'redundant cache status must stay hidden'
+    assert d(text='重试附件').wait(timeout=10), 'failed relay must expose a retry action'
+    click('重试附件')
+    assert d(text='重试附件').wait(timeout=10), 'refreshing the detail must keep the retry path available'
     assert not d(text='其他附件').exists, 'attached media must not be repeated in the shelf'
     d.screenshot(str(out/'android-media.png'))
     report['mediaPreview'] = True
+    report['attachmentRetry'] = True
     # “发送消息”同时是标签、区块标题和提交按钮，按层级顺序选中标签。
     click_occurrence('发送消息', 0)
     fields = d(className='android.widget.EditText')
@@ -136,21 +152,24 @@ try:
         d.press('back')
         assert d(text='‹ 返回').wait(timeout=5), 'detail page closed while hiding IME'
     d(scrollable=True)[-1].scroll.toEnd(max_swipes=20)
-    send_button = d(text='发送消息')[2]
-    assert send_button.exists, 'message send action'
-    send_button.click()
+    send_buttons = d(text='发送消息')
+    assert send_buttons.count >= 2, 'message send action'
+    # Compose/Android 无障碍树会随滚动位置改变同名 Text 节点数量；
+    # 发送按钮文字位于详情列表底部，点击其可见中心触发父级按钮，不依赖固定序号。
+    bounds = send_buttons[-1].info['bounds']
+    d.click((bounds['left'] + bounds['right']) // 2, (bounds['top'] + bounds['bottom']) // 2)
     scroll_to('工作站已接受消息')
     assert d(className='android.widget.EditText')[-1].get_text() == ''
     report['sendAccepted'] = True
     d(className='android.widget.EditText')[-1].set_text('retained-draft')
-    click('返回任务列表'); click('移动端验收任务')
+    click('‹ 返回'); click('移动端验收任务')
     click_occurrence('发送消息', 0)
     assert d(className='android.widget.EditText')[-1].get_text() == 'retained-draft'
     click('清空草稿')
     assert d(className='android.widget.EditText')[-1].get_text() == ''
     report['draft'] = True
     d.screenshot(str(out/'android-message.png'))
-    click('返回任务列表'); click('设置'); click('外观'); click('深色')
+    click('‹ 返回'); click('设置'); click('外观'); click('深色')
     assert d(text='深色').right(text='已应用').wait(timeout=5)
     time.sleep(.5)  # 等待Compose重组和系统栏绘制，截图不能取上一帧。
     d.screenshot(str(out/'android-settings-dark.png'))

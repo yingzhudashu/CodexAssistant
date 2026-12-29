@@ -15,9 +15,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -39,14 +45,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
+internal fun MediaAttachmentCard(
+    vm: CodexViewModel,
+    media: MediaAttachment,
+    onRetryDetails: () -> Unit,
+    retrying: Boolean,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var bitmap by remember(media.id) { mutableStateOf<Bitmap?>(null) }
-    var loading by remember(media.id) { mutableStateOf(false) }
-    var error by remember(media.id) { mutableStateOf<String?>(null) }
-    var cachedFile by remember(media.id) { mutableStateOf<java.io.File?>(null) }
-    var retry by remember(media.id) { mutableIntStateOf(0) }
+    val stateKey = mediaKey(media)
+    var bitmap by remember(stateKey) { mutableStateOf<Bitmap?>(null) }
+    var textPreview by remember(stateKey) { mutableStateOf<String?>(null) }
+    var loading by remember(stateKey) { mutableStateOf(false) }
+    var error by remember(stateKey) { mutableStateOf<String?>(null) }
+    var cachedFile by remember(stateKey) { mutableStateOf<java.io.File?>(null) }
+    var retry by remember(stateKey) { mutableIntStateOf(0) }
     val mimeType = media.mimeType.orEmpty()
 
     fun openWithSystemApp() {
@@ -54,7 +67,8 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             error = null
             loading = true
             try {
-                val file = vm.saveMedia(media)
+                val file = cachedFile ?: vm.saveMedia(media)
+                cachedFile = file
                 val uri =
                     FileProvider.getUriForFile(
                         context,
@@ -88,6 +102,9 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             if (mimeType.startsWith("image/")) {
                 bitmap = decodePreview(file)
                 if (bitmap == null) error = "图片格式或尺寸不适合手机预览，请在工作站查看。"
+            } else if (supportsTextAttachmentPreview(media)) {
+                textPreview = readTextAttachmentPreview(file)
+                if (textPreview == null) error = "文件内容不是可预览的文本，请用其他应用打开。"
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -107,18 +124,11 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
             Text(
                 when (media.status) {
                     "ready" -> "${mimeType.ifBlank { "附件" }} · ${formatBytes(media.byteLength)}"
-                    else -> unavailableReason(media.reason)
+                    else -> unavailableReason(media.reason, media.errorCode)
                 },
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (media.status == "ready") {
-                Text(
-                    if (cachedFile != null) "已保存到本机缓存，可离线查看。" else "正在准备本机缓存…",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             if (mimeType.startsWith("image/") && media.status == "ready") {
                 when {
                     bitmap != null ->
@@ -173,6 +183,32 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                         OutlinedButton(onClick = ::openWithSystemApp) { Text("用其他应用打开") }
                     }
                 }
+            } else if (media.status == "ready" && supportsTextAttachmentPreview(media)) {
+                when {
+                    textPreview != null ->
+                        Surface(
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState()),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            SelectionContainer {
+                                Text(
+                                    textPreview.orEmpty(),
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    loading -> CircularProgressIndicator()
+                    error != null -> {
+                        Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        OutlinedButton(onClick = { retry++ }) { Text("重新加载") }
+                        OutlinedButton(onClick = ::openWithSystemApp) { Text("用其他应用打开") }
+                    }
+                }
             } else if (media.status == "ready") {
                 OutlinedButton(
                     onClick = ::openWithSystemApp,
@@ -182,6 +218,10 @@ internal fun MediaAttachmentCard(vm: CodexViewModel, media: MediaAttachment) {
                 }
                 error?.let {
                     Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                }
+            } else if (media.reason == "transfer_failed") {
+                OutlinedButton(onClick = onRetryDetails, enabled = !retrying) {
+                    Text(if (retrying) "正在重试…" else "重试附件")
                 }
             }
         }
@@ -373,10 +413,15 @@ private fun formatBytes(value: Long?): String {
     return if (value < 1024) "$value B" else "${"%.1f".format(value / 1024.0)} KiB"
 }
 
-private fun unavailableReason(reason: String?): String =
+private fun unavailableReason(reason: String?, errorCode: String?): String =
     when (reason) {
         "too_large" -> "文件过大，请在工作站查看。"
         "source_missing" -> "工作站无法读取附件，请在工作站查看。"
-        "transfer_failed" -> "附件暂时未能传输，请重新读取回合摘要。"
+        "transfer_failed" ->
+            when (errorCode) {
+                "relay_auth" -> "服务端拒绝访问，请检查连接设置后重试。"
+                "relay_rejected" -> "服务端拒绝该附件，可能不支持此类型或超过大小限制。"
+                else -> "附件暂时未能传输，可刷新回合摘要后重试。"
+            }
         else -> "此附件格式暂不支持手机预览，请在工作站查看。"
     }

@@ -1,5 +1,10 @@
 package site.codexassistant
 
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -10,6 +15,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MobileMediaClientTest {
+    @Test
+    fun concurrentVisibleAttachmentsCanCreateTheSharedCacheDirectory() {
+        val cacheRoot = Files.createTempDirectory("codex-media-cache-test").toFile()
+        val start = CountDownLatch(1)
+        val workers = Executors.newFixedThreadPool(16)
+        try {
+            val results =
+                (1..48).map {
+                    workers.submit<File> {
+                        start.await()
+                        ensureMediaCacheDirectory(cacheRoot)
+                    }
+                }
+            start.countDown()
+
+            val directories = results.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(1, directories.map { it.absolutePath }.distinct().size)
+            assertEquals(true, directories.all { it.isDirectory })
+        } finally {
+            workers.shutdownNow()
+            cacheRoot.deleteRecursively()
+        }
+    }
+
     @Test
     fun downloadsOnlyTheAuthenticatedReferencedAttachmentAndChecksTypeAndLength() = runBlocking {
         val server = MockWebServer()

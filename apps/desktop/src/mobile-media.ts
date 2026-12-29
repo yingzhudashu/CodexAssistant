@@ -54,6 +54,7 @@ type Upload = (
   bytes: Buffer,
 ) => Promise<MediaAttachment>;
 type DetailProjection = { turns: unknown[]; media: MediaAttachment[] };
+type RelayErrorCode = "relay_unavailable" | "relay_rejected" | "relay_auth";
 
 function unavailable(
   name: string,
@@ -61,6 +62,7 @@ function unavailable(
     "too_large" | "unsupported" | "source_missing" | "transfer_failed",
   mimeType?: string,
   byteLength?: number,
+  errorCode?: RelayErrorCode,
 ): MediaAttachment {
   return {
     name: safeName(name),
@@ -68,6 +70,7 @@ function unavailable(
     reason: statusReason,
     ...(mimeType ? { mimeType } : {}),
     ...(byteLength === undefined ? {} : { byteLength }),
+    ...(errorCode ? { errorCode } : {}),
   };
 }
 
@@ -88,6 +91,13 @@ function mediaType(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const type = value.toLowerCase();
   return MIME_TYPES.has(type) ? type : undefined;
+}
+
+function relayErrorCode(error: unknown): RelayErrorCode {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "MEDIA_RELAY_AUTH") return "relay_auth";
+  if (message === "MEDIA_RELAY_REJECTED") return "relay_rejected";
+  return "relay_unavailable";
 }
 
 function dataUri(
@@ -175,12 +185,11 @@ export async function projectMobileDetail(
     try {
       const ref = await upload(safeName(name), mimeType, bytes);
       if (ref.status !== "ready" || !("id" in ref) || !ref.id) {
-        const failed = unavailable(
-          name,
-          "transfer_failed",
-          mimeType,
-          bytes.length,
-        );
+        // 服务端已返回的结构化不可用原因更准确，不改写成笼统的传输失败。
+        const failed =
+          ref.status === "unavailable"
+            ? ref
+            : unavailable(name, "transfer_failed", mimeType, bytes.length);
         addVisible(failed, turnMedia);
         return failed;
       }
@@ -188,12 +197,13 @@ export async function projectMobileDetail(
       addVisible(ref, turnMedia);
       fingerprints.set(fingerprint, ref);
       return ref;
-    } catch {
+    } catch (error) {
       const failed = unavailable(
         name,
         "transfer_failed",
         mimeType,
         bytes.length,
+        relayErrorCode(error),
       );
       addVisible(failed, turnMedia);
       return failed;

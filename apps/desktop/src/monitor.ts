@@ -409,32 +409,87 @@ export class Monitor {
     mimeType: string,
     bytes: Buffer,
   ): Promise<MediaAttachment> {
-    const response = await fetch(
-      `${this.#apiUrl}/codex-assistant/api/v4/media`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.#token}`,
-          "content-type": "application/octet-stream",
-          "x-codex-media-name": encodeURIComponent(name),
-          "x-codex-media-type": mimeType,
+    const trace = newTraceContext();
+    const startedAt = performance.now();
+    let phase: "request" | "response" | "receipt" = "request";
+    let status = 0;
+    try {
+      const response = await fetch(
+        `${this.#apiUrl}/codex-assistant/api/v4/media`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${this.#token}`,
+            "content-type": "application/octet-stream",
+            "x-codex-media-name": encodeURIComponent(name),
+            "x-codex-media-type": mimeType,
+            traceparent: traceparent(trace),
+          },
+          body: new Uint8Array(bytes),
+          signal: AbortSignal.timeout(15_000),
         },
-        body: new Uint8Array(bytes),
-        signal: AbortSignal.timeout(15_000),
-      },
-    );
-    if (!response.ok) throw new Error("MEDIA_RELAY_REJECTED");
-    const receipt = parseStrict<MediaUploadResponse>(
-      MediaUploadResponseSchema,
-      await response.json(),
-    );
-    if (
-      !receipt ||
-      receipt.accepted !== true ||
-      receipt.media.status !== "ready"
-    )
-      throw new Error("MEDIA_RELAY_INVALID_RECEIPT");
-    return receipt.media;
+      );
+      phase = "response";
+      status = response.status;
+      if (!response.ok) {
+        if (status === 401 || status === 403)
+          throw new Error("MEDIA_RELAY_AUTH");
+        if ([413, 415, 422].includes(status))
+          throw new Error("MEDIA_RELAY_REJECTED");
+        throw new Error("MEDIA_RELAY_UNAVAILABLE");
+      }
+      phase = "receipt";
+      const receipt = parseStrict<MediaUploadResponse>(
+        MediaUploadResponseSchema,
+        await response.json(),
+      );
+      if (
+        !receipt ||
+        receipt.accepted !== true ||
+        receipt.media.status !== "ready"
+      )
+        throw new Error("MEDIA_RELAY_INVALID_RECEIPT");
+      this.#recordSpan(
+        this.#span(trace, "desktop.media_relay", startedAt, {
+          status: String(status),
+          bytes: String(bytes.length),
+          latencyMs: String(Math.trunc(performance.now() - startedAt)),
+        }),
+      );
+      this.#startTraceUpload();
+      return receipt.media;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const code =
+        error instanceof Error && error.name === "TimeoutError"
+          ? "MEDIA_RELAY_TIMEOUT"
+          : message === "MEDIA_RELAY_AUTH"
+            ? "MEDIA_RELAY_AUTH"
+            : message === "MEDIA_RELAY_REJECTED"
+              ? "MEDIA_RELAY_REJECTED"
+              : phase === "receipt"
+                ? "MEDIA_RELAY_INVALID_RECEIPT"
+                : phase === "response"
+                  ? "MEDIA_RELAY_HTTP_FAILED"
+                  : "MEDIA_RELAY_NETWORK_FAILED";
+      this.#recordSpan(
+        this.#span(trace, "desktop.media_relay.error", startedAt, {
+          phase,
+          error: code,
+          ...(status ? { status: String(status) } : {}),
+          bytes: String(bytes.length),
+          latencyMs: String(Math.trunc(performance.now() - startedAt)),
+        }),
+      );
+      this.#startTraceUpload();
+      throw new Error(
+        message === "MEDIA_RELAY_AUTH"
+          ? "MEDIA_RELAY_AUTH"
+          : message === "MEDIA_RELAY_REJECTED"
+            ? "MEDIA_RELAY_REJECTED"
+            : "MEDIA_RELAY_UNAVAILABLE",
+      );
+    }
   }
 
   get workstationReady(): boolean {

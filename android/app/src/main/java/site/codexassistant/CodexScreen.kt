@@ -504,6 +504,7 @@ private fun TaskDetail(
     var draft by rememberSaveable(task.id) { mutableStateOf("") }
     var sentRequestId by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
     var submittedDraft by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
+    var linkPreviewUrl by remember(task.id) { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val result = state.results[task.id]
     val detail = state.details[task.id]
@@ -656,9 +657,20 @@ private fun TaskDetail(
                     val attachments = remember(turn) { mediaForTurn(turn) }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedCard(Modifier.fillMaxWidth()) {
-                            TurnContent(readableTurn(turn), Modifier.padding(16.dp))
+                            TurnContent(
+                                readableTurn(turn),
+                                Modifier.padding(16.dp),
+                                onLinkClick = { linkPreviewUrl = it },
+                            )
                         }
-                        attachments.forEach { media -> MediaAttachmentCard(vm, media) }
+                        attachments.forEach { media ->
+                            MediaAttachmentCard(
+                                vm,
+                                media,
+                                onRetryDetails = { vm.loadDetail(task.id) },
+                                retrying = task.id in state.loadingDetails,
+                            )
+                        }
                     }
                 }
                 if (unassignedMedia.isNotEmpty()) {
@@ -670,7 +682,12 @@ private fun TaskDetail(
                         unassignedMedia,
                         key = { mediaKey(it) },
                     ) { media ->
-                        MediaAttachmentCard(vm, media)
+                        MediaAttachmentCard(
+                            vm,
+                            media,
+                            onRetryDetails = { vm.loadDetail(task.id) },
+                            retrying = task.id in state.loadingDetails,
+                        )
                     }
                 }
                 detail?.cursor?.let { cursor ->
@@ -739,6 +756,9 @@ private fun TaskDetail(
                     }
                 }
             }
+        }
+        linkPreviewUrl?.let { url ->
+            InAppLinkPreview(url = url, onDismiss = { linkPreviewUrl = null })
         }
     }
 }
@@ -812,6 +832,7 @@ internal fun mediaForTurn(turn: JsonElement): List<MediaAttachment> =
             expiresAt = (item["expiresAt"] as? JsonPrimitive)?.contentOrNull,
             status = status,
             reason = (item["reason"] as? JsonPrimitive)?.contentOrNull,
+            errorCode = (item["errorCode"] as? JsonPrimitive)?.contentOrNull,
         )
     }
 

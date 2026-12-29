@@ -30,6 +30,11 @@ await server.app.listen({ host: '127.0.0.1', port: 33241 });
 const previewUpload = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/media', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-codex-media-name': encodeURIComponent('验收图片.png'), 'x-codex-media-type': 'image/png' }, payload: previewBytes });
 if (previewUpload.statusCode !== 201) throw new Error(`Synthetic media fixture upload failed: ${previewUpload.statusCode}`);
 const previewMedia = (previewUpload.json() as { media: Record<string, unknown> }).media;
+const textBytes = Buffer.from('本地文本附件预览成功。\n第二行内容保留。', 'utf8');
+const textUpload = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/media', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-codex-media-name': encodeURIComponent('验收文本.txt'), 'x-codex-media-type': 'text/plain' }, payload: textBytes });
+if (textUpload.statusCode !== 201) throw new Error(`Synthetic text media fixture upload failed: ${textUpload.statusCode}`);
+const textMedia = (textUpload.json() as { media: Record<string, unknown> }).media;
+const failedMedia = { name: '验收失败.txt', mimeType: 'text/plain', byteLength: 20, status: 'unavailable', reason: 'transfer_failed', errorCode: 'relay_unavailable' };
 await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v4', deviceId: 'synthetic', localSequence: 1, occurredAt: new Date().toISOString(), trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' }, task } });
 const ws = new WebSocket('ws://127.0.0.1:33241/codex-assistant/api/v4/stream');
 const send = (v: unknown) => ws.send(JSON.stringify(v));
@@ -44,7 +49,7 @@ ws.on('message', async data => {
       send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: official.cancel ? 'cancelled' : 'submitted' });
     } catch { send({ type: 'interaction.result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: 'failed', error: '请选择至少两项并填写说明' }); }
   }
-  if (m.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, turns: [{id:'synthetic-turn',status:'completed',items:[{type:'agentMessage',text:'合成验收摘要：连接、详情和消息回执可用。'}],mobileMedia:[previewMedia]}], media:[previewMedia] });
+  if (m.type === 'detail') send({ type: 'detail', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, turns: [{id:'synthetic-turn',status:'completed',items:[{type:'agentMessage',text:'合成验收摘要：连接、详情和消息回执可用。'}],mobileMedia:[previewMedia,textMedia,failedMedia]},{id:'synthetic-link-turn',status:'completed',items:[{type:'agentMessage',text:'[打开测试页面](http://127.0.0.1:33241/)'}]}], media:[previewMedia,textMedia,failedMedia] });
   if (m.type === 'send') send({ type: 'result', protocolVersion: 'codex-assistant.v4', requestId: m.requestId, threadId: m.threadId, status: 'started' });
 });
 console.log('Synthetic UI acceptance server ready on loopback port 33241');

@@ -43,11 +43,13 @@ async function fixture(handler: (message: any, socket: net.Socket) => void) {
     });
   });
   await new Promise<void>((resolve) => server.listen(path, resolve));
-  cleanups.push(async () => {
+  const close = async () => {
     sockets.forEach((socket) => socket.destroy());
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-  return { path, messages, sockets };
+    if (server.listening)
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  cleanups.push(close);
+  return { path, messages, sockets, close };
 }
 const reply = (socket: net.Socket, id: number, result: unknown) =>
   socket.write(frame({ jsonrpc: "2.0", id, result }));
@@ -194,6 +196,45 @@ it("waits for the Codex Desktop pipe to appear before reporting it unavailable",
     callerSource: "codex",
     arguments: { threadId: "thread", prompt: "message after startup" },
   });
+});
+
+it("rediscovers a stale idle pipe only when the new message was not written", async () => {
+  const old = await fixture((message, socket) => {
+    reply(
+      socket,
+      message.id,
+      message.method === "tools/list"
+        ? catalog
+        : { success: true, contentItems: [] },
+    );
+  });
+  const replacement = await fixture((message, socket) => {
+    reply(
+      socket,
+      message.id,
+      message.method === "tools/list"
+        ? catalog
+        : { success: true, contentItems: [] },
+    );
+  });
+  let activePath = old.path;
+  const host = new CodexDesktopHost(async () => [activePath]);
+  cleanups.push(() => host.close());
+
+  await host.sendMessage("thread", "first accepted message");
+  await old.close();
+  activePath = replacement.path;
+  await host.sendMessage("thread", "second accepted message");
+
+  expect(
+    replacement.messages.filter((message) => message.method === "tools/list"),
+  ).toHaveLength(1);
+  expect(
+    replacement.messages.filter((message) => message.method === "tools/call"),
+  ).toHaveLength(1);
+  expect(replacement.messages.at(-1)?.params.arguments.prompt).toBe(
+    "second accepted message",
+  );
 });
 
 it.each([false, null, "true"])(

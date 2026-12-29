@@ -10,8 +10,8 @@
 - 服务器 SSH 别名：本机 SSH 配置中的 `robotclaw-server`
 - 协议：`codex-assistant.v4`
 - SQLite schema：`7`
-- Windows：`2.0.28`
-- Android：`2.0.26` / `versionCode=29`
+- Windows：`2.0.29`
+- Android：`2.0.27` / `versionCode=30`
 
 ## 本轮已完成
 
@@ -22,7 +22,16 @@
 - Android Markdown 链接和裸 URL 使用 `LinkMovementMethod`/`LinkifyCompat` 可点击；桌面链接通过安全 IPC 在系统浏览器打开。普通网页 URL 不进行任意网络抓取，只有明确类型化的媒体附件进入本地缓存。
 - 服务器 schema6→7 一次性历史整理、删除抑制、30 天活动保留、30 天内归档恢复、手机/服务器记录独立管理和 Trace 链路均已实现。
 
-## 验收证据
+## 本轮新增修复（已发布并验收）
+
+- Android 合成 AVD smoke 已完整通过，结果 `artifacts/acceptance/android-smoke.json`：交互、摘要、应用内 HTTP 预览、图片/文本本地预览、附件重试、消息回执、草稿保留与设置页共 8 项全为 `true`。仅使用合成服务，不发送真实用户会话消息。
+- 修复 Android acceptance 脚本的失效控件序号和旧按钮名；四个临时失败截图已清理，最终截图和结果 JSON 保留在忽略的 `artifacts/acceptance`。
+- Node 全量测试 `28` 文件/`114` 项通过；构建、格式、文档、隐私、设计契约和设计规格校验通过。Android `checkKotlinFormat`、`testDebugUnitTest`、`assembleDebug`、`lintDebug` 通过。
+- Windows `2.0.29` 安装器已构建并覆盖安装到 `%LOCALAPPDATA%\Programs\CodexAssistant\CodexAssistant.exe`，安装退出码 `0`。Android `2.0.27/code30` 已用历史签名证书签名、同一 AVD 原位安装验证。
+- 服务器客户端清单完整发布并校验；服务端 release `20261229054512-628c467b5379` 已上线，systemd `active`、重启 `0`；公网只读验收通过且 `businessWrites=0`。部署前 SQLite 快照 `integrity=ok/schema=7`。
+- Windows SHA-256 `1d67c4d7a3978474bcb9594438fe4ea232d7828ac09a5c0c639c18a4e477f79d`（121,466,093 B，未签名）；Android SHA-256 `1db94ef9111debc8967d07197e0268099ac5247f8193de62f1e4b7aa57bd3331`（2,397,041 B），证书 SHA-256 与历史证书一致。
+
+## 已验收基线（上一发布）
 
 - Node：28 个测试文件、110 项通过；`npm run build` 通过。
 - 格式/文档/隐私/设计：`npm run check:format`、`check:docs`、`check:privacy`、`check:design` 和 `python docs/frontend-design/validate.py` 通过（13 屏、31 动作、59 图、`issues=[]`）。
@@ -31,7 +40,7 @@
 - 性能短测：ingest p95 `1.11 ms`，并发 p95 `15.63 ms`，查询 p95 `1.68 ms`，事件循环 p95 `28.02 ms`，RSS 增量约 `50.87 MiB`，单核 CPU `67.80%`，脚本 `passed=true`。
 - 服务器：release `20261229011145-f87f66bf562f` 已部署；systemd `active`、`NRestarts=0`、schema `7`、SQLite `integrity=ok`；公网 health、认证、任务快照、Trace、参数校验和订阅释放只读验收通过。
 - 服务器下载清单已同步 Windows `2.0.28` 和 Android `2.0.26/code29`；已完成公网完整下载、大小、缓存和 SHA-256 校验。已用用户授权的“测试会话”验证 Desktop 管道发送，收到 `HOST_SEND_ACCEPTED`。
-- 本机 Windows 桌面端覆盖安装退出码 `0`，安装版本 `2.0.28.0`，路径为 `C:\Users\16785\AppData\Local\Programs\CodexAssistant\CodexAssistant.exe`。
+- 本机 Windows 桌面端覆盖安装退出码 `0`，安装版本 `2.0.28`，程序位于 `%LOCALAPPDATA%\Programs\CodexAssistant\CodexAssistant.exe`。
 
 ## 清理与限制
 
@@ -41,4 +50,4 @@
 
 ## 状态
 
-代码、文档、构建和部署验收已完成；本轮改动已提交到本地 Git 仓库。除真实设备条件外没有可安全继续的工程遗留项。
+代码、文档、构建、客户端发布、服务部署、合成验收与本地 Git 提交均已完成；本轮未推送远程仓库。唯一未能覆盖的是当前没有连接的物理 Android/OEM 设备场景（息屏、电池策略、移动网络和真实编解码），不是已验证用例的失败。

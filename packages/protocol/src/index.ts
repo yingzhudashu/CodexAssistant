@@ -59,6 +59,7 @@ export function safeTraceSpan(span: TraceSpan): TraceSpan {
     "status",
     "count",
     "latencyMs",
+    "bytes",
     "threads",
     "tasks",
     "outbox",
@@ -105,7 +106,7 @@ export function safeTraceSpan(span: TraceSpan): TraceSpan {
         : "OPERATION_FAILED";
   }
   const name =
-    /^(?:http\.(?:get|post|head|options|put|delete|patch)|server\.ingest|websocket\.(?:auth|subscribe)|desktop\.(?:poll|event|upload)(?:\.error)?|desktop\.trace_upload\.error|app_server\.(?:diagnostic|initialize|thread_[a-z_]+)|android\.(?:sync|lifecycle|service|refresh)\.[a-z_]+)$/.test(
+    /^(?:http\.(?:get|post|head|options|put|delete|patch)|server\.ingest|websocket\.(?:auth|subscribe)|desktop\.(?:poll|event|upload|media_relay)(?:\.error)?|desktop\.trace_upload\.error|app_server\.(?:diagnostic|initialize|thread_[a-z_]+)|android\.(?:sync|lifecycle|service|refresh)\.[a-z_]+)$/.test(
       span.name,
     )
       ? span.name
@@ -461,6 +462,14 @@ export const MediaAttachmentSchema = Type.Union([
       Type.Literal("source_missing"),
       Type.Literal("transfer_failed"),
     ]),
+    // 只允许枚举安全错误码，避免把服务器正文、路径或凭据传到客户端。
+    errorCode: Type.Optional(
+      Type.Union([
+        Type.Literal("relay_unavailable"),
+        Type.Literal("relay_rejected"),
+        Type.Literal("relay_auth"),
+      ]),
+    ),
   }),
 ]);
 export type MediaAttachment = Static<typeof MediaAttachmentSchema>;

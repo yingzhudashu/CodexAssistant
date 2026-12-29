@@ -5,10 +5,22 @@ import { randomUUID } from "node:crypto";
 
 const execFileAsync = promisify(execFile);
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
-const HOST_DISCOVERY_ATTEMPTS = 4;
+// Desktop启动后管道可能晚于服务连接出现；延长只读发现窗口，避免用户第一次发送
+// 恰好撞上启动时序。写入请求仍然不会自动重放。
+const HOST_DISCOVERY_ATTEMPTS = 8;
 const HOST_DISCOVERY_DELAY_MS = 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** 记录写入是否已提交给管道；只有明确未写出的失败才可透明地重试。 */
+class NativeHostRequestError extends Error {
+  constructor(
+    message: string,
+    readonly requestSent: boolean,
+  ) {
+    super(message);
+  }
+}
 
 export function isDesktopToolsPipeName(name: string): boolean {
   return /^codex-app-tools-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
@@ -62,10 +74,15 @@ export class NativeHostPipe {
       resolve: (value: unknown) => void;
       reject: (error: Error) => void;
       timer: NodeJS.Timeout;
+      requestSent: boolean;
     }
   >();
   #buffer = Buffer.alloc(0);
   constructor(readonly path: string) {}
+
+  get unavailable(): boolean {
+    return this.#closed || this.#socket?.destroyed === true;
+  }
 
   close(): void {
     this.#closed = true;
@@ -81,13 +98,16 @@ export class NativeHostPipe {
     const payload = frame({ id, jsonrpc: "2.0", method, params });
     const socket = await this.#connect();
     if (this.#closed || socket.destroyed)
-      throw new Error("CODEX_HOST_PIPE_CLOSED");
+      throw new NativeHostRequestError("CODEX_HOST_PIPE_CLOSED", false);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => this.#disconnect(new Error("CODEX_HOST_TIMEOUT")),
         timeoutMs,
       );
-      this.#pending.set(id, { resolve, reject, timer });
+      const pending = { resolve, reject, timer, requestSent: false };
+      this.#pending.set(id, pending);
+      // 从调用 write 开始，断线后就无法证明宿主没有收到请求，不能自动重放。
+      pending.requestSent = true;
       socket.write(payload, (error) => {
         if (error) this.#disconnect(new Error("CODEX_HOST_PIPE_CLOSED"));
       });
@@ -95,7 +115,8 @@ export class NativeHostPipe {
   }
 
   async #connect(): Promise<net.Socket> {
-    if (this.#closed) throw new Error("CODEX_HOST_PIPE_CLOSED");
+    if (this.#closed)
+      throw new NativeHostRequestError("CODEX_HOST_PIPE_CLOSED", false);
     if (this.#connecting) return this.#connecting;
     if (this.#socket && !this.#socket.destroyed) return this.#socket;
     this.#connecting = new Promise<net.Socket>((resolve, reject) => {
@@ -112,13 +133,19 @@ export class NativeHostPipe {
       socket.on("data", (chunk) => this.#onData(chunk));
       socket.on("error", () => {
         clearTimeout(timer);
-        const error = new Error("CODEX_HOST_PIPE_CLOSED");
+        const error = new NativeHostRequestError(
+          "CODEX_HOST_PIPE_CLOSED",
+          false,
+        );
         reject(error);
         this.#disconnect(error);
       });
       socket.on("close", () => {
         clearTimeout(timer);
-        const error = new Error("CODEX_HOST_PIPE_CLOSED");
+        const error = new NativeHostRequestError(
+          "CODEX_HOST_PIPE_CLOSED",
+          false,
+        );
         reject(error);
         this.#disconnect(error);
       });
@@ -168,10 +195,11 @@ export class NativeHostPipe {
           ? message.error.code
           : undefined;
         pending.reject(
-          new Error(
+          new NativeHostRequestError(
             typeof errorCode === "number" && Number.isSafeInteger(errorCode)
               ? `CODEX_HOST_RPC_ERROR_${errorCode}`
               : "CODEX_HOST_RPC_ERROR",
+            true,
           ),
         );
       } else pending.resolve(message.result);
@@ -185,7 +213,9 @@ export class NativeHostPipe {
     this.#buffer = Buffer.alloc(0);
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timer);
-      pending.reject(error);
+      pending.reject(
+        new NativeHostRequestError(error.message, pending.requestSent),
+      );
     }
     this.#pending.clear();
     socket?.destroy();
@@ -209,7 +239,49 @@ export class CodexDesktopHost {
   }
 
   async sendMessage(threadId: string, text: string): Promise<void> {
-    const pipe = await this.#getPipe();
+    // Desktop可能在两条手机消息之间关闭、重启管道。发送前只读检查已缓存连接；
+    // 发现失效时重新发现宿主，不会触碰或重放尚未提交的用户消息。
+    if (this.#pipe && !this.#pipe.unavailable) {
+      const cached = this.#pipe;
+      try {
+        const result = await cached.request(
+          "tools/list",
+          { threadStartKind: "all" },
+          2_000,
+        );
+        if (
+          record(result) &&
+          Array.isArray(result.tools) &&
+          result.tools.some(
+            (tool) =>
+              record(tool) &&
+              tool.name === "send_message_to_thread" &&
+              tool.namespace === "codex_app",
+          )
+        ) {
+          return this.#sendMessageThrough(cached, threadId, text, true);
+        }
+      } catch {
+        // 只读探测失败可以安全地丢弃旧连接并重新发现。
+      }
+      cached.close();
+      this.#connections.delete(cached);
+      if (this.#pipe === cached) this.#pipe = undefined;
+    }
+    return this.#sendMessageThrough(
+      await this.#getPipe(),
+      threadId,
+      text,
+      true,
+    );
+  }
+
+  async #sendMessageThrough(
+    pipe: NativeHostPipe,
+    threadId: string,
+    text: string,
+    canRetryUnwritten: boolean,
+  ): Promise<void> {
     try {
       const result = await pipe.request("tools/call", {
         // 工具 schema 将 hostId 作为可选参数；本机线程明确传入 list_threads
@@ -246,12 +318,32 @@ export class CodexDesktopHost {
       pipe.close();
       this.#connections.delete(pipe);
       if (this.#pipe === pipe) this.#pipe = undefined;
+      // 过期管道在写入前失败时可安全重新发现一次；写入开始后则结果未知，
+      // 继续保持草稿并让用户先核实，绝不自动重复执行。
+      if (
+        canRetryUnwritten &&
+        error instanceof NativeHostRequestError &&
+        !error.requestSent &&
+        !this.#closed
+      ) {
+        return this.#sendMessageThrough(
+          await this.#getPipe(),
+          threadId,
+          text,
+          false,
+        );
+      }
       throw error;
     }
   }
 
   async #getPipe(): Promise<NativeHostPipe> {
     if (this.#closed) throw new Error("CODEX_DESKTOP_HOST_UNAVAILABLE");
+    if (this.#pipe?.unavailable) {
+      this.#pipe.close();
+      this.#connections.delete(this.#pipe);
+      this.#pipe = undefined;
+    }
     if (this.#pipe) return this.#pipe;
     if (this.#discovering) return this.#discovering;
     this.#discovering = (async () => {

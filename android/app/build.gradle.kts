@@ -14,7 +14,7 @@ android {
     namespace = "site.codexassistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 29; versionName = "2.0.26"
+        applicationId = "site.codexassistant"; minSdk = 26; targetSdk = 35; versionCode = 30; versionName = "2.0.27"
     }
     signingConfigs {
         create("release") {

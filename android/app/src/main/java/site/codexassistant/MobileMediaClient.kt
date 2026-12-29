@@ -66,8 +66,7 @@ internal class MobileMediaClient(
     suspend fun saveToCache(context: Context, media: MediaAttachment): File =
         withContext(Dispatchers.IO) {
             val id = media.id ?: error("媒体引用无效")
-            val directory = File(context.applicationContext.cacheDir, "media")
-            check(directory.exists() || directory.mkdirs()) { "无法创建手机媒体缓存" }
+            val directory = ensureMediaCacheDirectory(context.applicationContext.cacheDir)
             val target = File(directory, id)
             // 同一个媒体引用在滚动、重组或重新进入详情页时复用已校验的本地文件，
             // 避免重复占用带宽和解码资源；长度不匹配才会重新下载。
@@ -80,4 +79,13 @@ internal class MobileMediaClient(
             }
             target
         }
+}
+
+/** 并发附件卡片可能同时创建目录；mkdirs()返回false也可能表示另一协程刚刚创建成功。 */
+internal fun ensureMediaCacheDirectory(cacheDir: File): File {
+    val directory = File(cacheDir, "media")
+    check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) {
+        "无法创建手机媒体缓存"
+    }
+    return directory
 }
