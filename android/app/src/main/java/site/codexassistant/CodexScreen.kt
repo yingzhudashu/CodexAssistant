@@ -260,6 +260,17 @@ private fun TaskHome(
     var filter by rememberSaveable { mutableStateOf("all") }
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val selected = state.tasks.find { it.id == selectedId }
+    // 服务器快照确认所选任务已删除后，清理过期选择；否则窄屏会误以为详情仍打开，隐藏主导航。
+    LaunchedEffect(selectedId, state.lastStateReceivedAtEpochMs, state.tasks) {
+        if (
+            selectedId != null &&
+                state.lastStateReceivedAtEpochMs != null &&
+                state.tasks.none { it.id == selectedId }
+        ) {
+            vm.closeDetail(selectedId!!)
+            selectedId = null
+        }
+    }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(!keyboardOpen && (page != "tasks" || selectedId != null)) {
         when {

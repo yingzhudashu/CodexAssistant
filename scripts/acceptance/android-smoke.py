@@ -1,6 +1,7 @@
 """指定 Android 模拟器的合成界面验收；需先启动 ui-server.ts。"""
 import json, pathlib, time
 import os
+import urllib.request
 import uiautomator2 as u2
 out = pathlib.Path(__file__).resolve().parents[2] / 'artifacts/acceptance'
 out.mkdir(parents=True, exist_ok=True)
@@ -66,6 +67,8 @@ def scroll_to(text):
     assert d(textContains=text).count, text
 def edit_connection():
     """将当前应用指向本轮 UI 合成服务；兼容首次安装和已有配置。"""
+    if d(text='保存并连接').exists or d(className='android.widget.EditText').exists:
+        return
     if d(text='继续编辑').exists:
         click('继续编辑')
     if d(text='首次连接').exists:
@@ -80,17 +83,17 @@ def edit_connection():
     diagnostic = d(text='查看连接与诊断  ›')
     if not diagnostic.exists:
         diagnostic = d(textContains='连接与诊断')
-    if diagnostic.exists:
+    if diagnostic.wait(timeout=10):
         # 入口卡片的 click 语义放在父节点；点击可见文字中心触发父级。
         bounds = diagnostic.info['bounds']
         d.click((bounds['left'] + bounds['right']) // 2, (bounds['top'] + bounds['bottom']) // 2)
-    if d(text='编辑连接').exists:
+    if d(text='编辑连接').wait(timeout=10):
         # Compose 将可点击语义放在外层卡片，Text 节点本身不可点击；
         # 以可访问文本的中心坐标触发其父级点击区域，兼容不同 UiAutomator 版本。
         target = d(text='编辑连接')
         bounds = target.info['bounds']
         d.click((bounds['left'] + bounds['right']) // 2, (bounds['top'] + bounds['bottom']) // 2)
-    assert d(text='编辑连接').wait(timeout=10) or d(text='首次连接').wait(timeout=10)
+    assert d(className='android.widget.EditText').wait(timeout=10) or d(text='首次连接').wait(timeout=10)
 def configure_connection():
     edit_connection()
     fields = d(className='android.widget.EditText')
@@ -150,8 +153,11 @@ try:
     assert d.app_current()['package'] == PACKAGE, 'app must remain launchable after external link'
     report['externalLink'] = True
     scroll_to('验收图片.png')
-    assert d(text='image/png · 70 B').exists, 'inline media metadata'
-    assert d(description='验收图片.png').wait(timeout=10), 'inline image preview'
+    assert d(textStartsWith='image/png ·').exists, 'inline media metadata'
+    image = d(description='验收图片.png')
+    assert image.wait(timeout=10), 'inline image preview'
+    bounds = image.info['bounds']
+    assert bounds['right'] - bounds['left'] >= 100 and bounds['bottom'] - bounds['top'] >= 50, 'image preview must have a visible rendered area'
     assert d(textContains='本地文本附件预览成功。').wait(timeout=10), 'local text attachment preview'
     assert not d(text='已保存到本机缓存，可离线查看。').exists, 'redundant cache status must stay hidden'
     assert d(text='重试附件').wait(timeout=10), 'failed relay must expose a retry action'
@@ -197,6 +203,12 @@ try:
     time.sleep(.5)  # 等待Compose重组和系统栏绘制，截图不能取上一帧。
     d.screenshot(str(out/'android-settings-dark.png'))
     click('‹  返回设置'); click('任务')
+    click('移动端验收任务')
+    request = urllib.request.Request('http://127.0.0.1:33241/acceptance/task', data=b'{}', headers={'Content-Type': 'application/json'}, method='DELETE')
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert json.load(response).get('removed') is True
+    assert d(text='设置').wait(timeout=10), 'primary navigation must return after the selected task is removed'
+    report['staleSelectionNavigation'] = True
     report['completed'] = True
 finally:
     (out/'android-smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n',encoding='utf-8')

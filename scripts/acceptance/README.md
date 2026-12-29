@@ -40,7 +40,7 @@ node --import tsx scripts/acceptance/ui-server.ts
 
 ## 真实Codex边界
 
-`official-smoke.ts` 会创建临时官方线程并驱动选项交互；`official-android.ts` 会通过官方线程完成手机回答；`desktop-message.ts <threadId>` 会向指定现有Desktop会话发送消息。这些脚本可能调用模型或写真实会话，**默认质量命令不执行**，必须先明确授权验收目标。只读启动/list/Goal验证不等于真实消息发送验证。本轮没有向真实会话发消息。
+`official-smoke.ts` 会创建临时官方线程并驱动选项交互；`official-android.ts` 会通过官方线程完成手机回答；`desktop-message.ts <threadId>` 会向指定现有Desktop会话发送消息。这些脚本可能调用模型或写真实会话，**默认质量命令不执行**，必须先明确授权验收目标。只读启动/list/Goal验证不等于真实消息发送验证。本轮仅在用户指定的“测试会话”发送了 1 条明确授权的手机链路验收消息；其他真实会话未触碰。
 
 ## 生产部署后只读检查
 

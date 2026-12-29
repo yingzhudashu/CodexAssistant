@@ -34,20 +34,20 @@ class TurnLinkRouterTest {
         assertEquals(
             TurnLinkDestination.Attachment(attachment),
             resolveTurnLink(
-                "C:/Users/example/Temp/%E5%8F%82%E8%80%83%E5%9B%BE.jpg",
+                "C:/fixture/Temp/%E5%8F%82%E8%80%83%E5%9B%BE.jpg",
                 listOf(attachment),
             ),
         )
         assertEquals(
             TurnLinkDestination.Attachment(attachment),
             resolveTurnLink(
-                "file:///C:/Users/example/Temp/%E5%8F%82%E8%80%83%E5%9B%BE.jpg",
+                "file:///C:/fixture/Temp/%E5%8F%82%E8%80%83%E5%9B%BE.jpg",
                 listOf(attachment),
             ),
         )
         assertEquals(
             TurnLinkDestination.Unsupported,
-            resolveTurnLink("C:/Users/example/Temp/private.txt", listOf(attachment)),
+            resolveTurnLink("C:/fixture/Temp/private.txt", listOf(attachment)),
         )
     }
 

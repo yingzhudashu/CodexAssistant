@@ -25,7 +25,7 @@ def until(predicate, seconds=5):
 def foreground():
     adb('shell','input','keyevent','KEYCODE_HOME')
     time.sleep(.5)
-    adb('shell','am','start','-n',PACKAGE+'/.MainActivity')
+    adb('shell','monkey','-p',PACKAGE,'1')
 
 d=u2.connect(SERIAL)
 report={'completed':False,'foreground':[],'network':[],'limitations':['emulator only; no OEM/physical-device coverage']}

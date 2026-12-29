@@ -43,7 +43,7 @@ ws.on('message', async raw => {
   } catch (e) { error = e instanceof Error ? e.message : '发送未确认'; }
   results.push({ requestId: message.requestId, status, elapsedMs: Math.round(performance.now() - start) });
   send({ type: 'result', protocolVersion: 'codex-assistant.v4', requestId: message.requestId, threadId, status, ...(error ? { error } : {}) });
-  await mkdir('artifacts/acceptance-2026-09-13', { recursive: true });
+  await mkdir('artifacts/acceptance', { recursive: true });
   await writeFile('artifacts/acceptance/android-desktop-results.json', JSON.stringify(results, null, 2) + '\n');
 });
 console.log('Loopback acceptance ready on 127.0.0.1:33241; real Desktop sends enabled');

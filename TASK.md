@@ -10,8 +10,8 @@
 - 服务器 SSH 别名：本机 SSH 配置中的 `robotclaw-server`
 - 协议：`codex-assistant.v4`
 - SQLite schema：`7`
-- Windows：`2.0.29`
-- Android：`2.0.27` / `versionCode=30`
+- Windows：`2.0.30`
+- Android：`2.0.29` / `versionCode=32`
 
 ## 本轮已完成
 
@@ -26,10 +26,10 @@
 
 - Android 合成 AVD smoke 已完整通过，结果 `artifacts/acceptance/android-smoke.json`：交互、摘要、应用内 HTTP 预览、图片/文本本地预览、附件重试、消息回执、草稿保留与设置页共 8 项全为 `true`。仅使用合成服务，不发送真实用户会话消息。
 - 修复 Android acceptance 脚本的失效控件序号和旧按钮名；四个临时失败截图已清理，最终截图和结果 JSON 保留在忽略的 `artifacts/acceptance`。
-- Node 全量测试 `28` 文件/`114` 项通过；构建、格式、文档、隐私、设计契约和设计规格校验通过。Android `checkKotlinFormat`、`testDebugUnitTest`、`assembleDebug`、`lintDebug` 通过。
-- Windows `2.0.29` 安装器已构建并覆盖安装到 `%LOCALAPPDATA%\Programs\CodexAssistant\CodexAssistant.exe`，安装退出码 `0`。Android `2.0.27/code30` 已用历史签名证书签名、同一 AVD 原位安装验证。
-- 服务器客户端清单完整发布并校验；服务端 release `20261229054512-628c467b5379` 已上线，systemd `active`、重启 `0`；公网只读验收通过且 `businessWrites=0`。部署前 SQLite 快照 `integrity=ok/schema=7`。
-- Windows SHA-256 `1d67c4d7a3978474bcb9594438fe4ea232d7828ac09a5c0c639c18a4e477f79d`（121,466,093 B，未签名）；Android SHA-256 `1db94ef9111debc8967d07197e0268099ac5247f8193de62f1e4b7aa57bd3331`（2,397,041 B），证书 SHA-256 与历史证书一致。
+- Node 全量测试 `28` 文件/`119` 项通过；构建、格式、文档、隐私、设计契约和设计规格校验通过。Android `checkKotlinFormat`、`testDebugUnitTest`、`assembleDebug`、`lintDebug` 和签名 Release 构建通过。
+- Windows `2.0.30` 安装器已构建并覆盖安装到 `%LOCALAPPDATA%\Programs\CodexAssistant\CodexAssistant.exe`，文件版本 `2.0.30.0`，程序可启动。Android `2.0.29/code32` 已用历史签名证书签名、同一 AVD 原位安装验证。
+- 服务器客户端清单完整发布并校验；服务端 release `20261229104223-efde6348bb13` 已上线，systemd `active`；公网只读验收通过且业务写入为 `0`。部署前 SQLite 快照 `integrity=ok/schema=7`。
+- Windows SHA-256 `e1d0dd44f261711ec25b2a9d57966a9b22531336f01fe521148b26ad362445bc`（121,466,761 B，未签名）；Android SHA-256 `729fc36b336ede3171fba7c37dd75ea19467a752c644be7ad1523c99e3e7ce74`（2,397,045 B），证书 SHA-256 与历史证书一致。
 
 ## 已验收基线（上一发布）
 
@@ -50,13 +50,12 @@
 
 ## 状态
 
-代码、文档、构建、客户端发布、服务部署、合成验收与本地 Git 提交均已完成；本轮未推送远程仓库。唯一未能覆盖的是当前没有连接的物理 Android/OEM 设备场景（息屏、电池策略、移动网络和真实编解码），不是已验证用例的失败。
+代码、文档、构建、客户端发布、服务部署、合成验收与本地 Git 提交均已完成；远程推送在最终验收后执行。唯一未能覆盖的是当前没有连接的物理 Android/OEM 设备场景（息屏、电池策略、移动网络和真实编解码），不是已验证用例的失败。
 
-## 2026-12-29 后续源代码候选（尚未发布）
+## 本轮追加验收结果
 
-- 按最新截图修复附件冗余包装：只有与 `mobileMedia` 精确匹配的文件名才隐藏 `Files mentioned by the user`、工作站路径和 `Image attachment: true`；用户真实正文保留。
-- 扩展本机附件投影：支持明确类型化的 `file://`、`input_image`、`input_audio`、`input_video`、`input_file` 小文件；不把工作站路径传到手机。
-- 服务端短时媒体缓存按内容指纹复用，避免刷新详情重复上传导致缓存耗尽。
-- Android 链接按类型路由：HTTP(S) 交系统浏览器，`mailto:` 交邮件应用，`tel:` 交拨号应用；文件路径只匹配同回合已中继附件并交系统查看器；危险 scheme 拒绝。
-- 已通过 Node 119 项测试、Android 50 项单测、Android Debug 构建和 lint；本候选尚未重新构建 Release、部署服务器、更新安装包或覆盖本机客户端。
-- 当前唯一必要下一步：在可用的专用 AVD 上重新运行最新 `android-smoke.py`，确认系统浏览器路由和附件渲染后，若用户要求发布，再执行 Release/服务器/桌面安装发布流程。
+- 修复 Android 在删除所选任务后仍停留详情页的问题：快照确认任务不存在时清理选择和详情状态，主导航恢复；`android-smoke.py` 新增 `staleSelectionNavigation=true` 验收。
+- AVD 可见媒体验收使用 160×90 彩色图像，截图确认真实图像已从手机缓存绘制；图片、文本预览、附件重试、系统浏览器链接路由、消息回执和草稿保护均通过。
+- Android 网络恢复验收通过：20 次前后台恢复（约 1.17–1.39 秒）、3 次断网恢复（约 0.38–0.61 秒）、服务端断开恢复约 1.16 秒，写入计数保持 `0`。
+- 30 分钟服务端耐久通过：1000 任务、4461 事件、5 次重连、7 次快照，最终游标和任务数一致；稳定阶段 RSS 未持续增长，CPU 约 0.93–1.29% 单核，ingest p95 约 10.1–12.3 ms。
+- 最终生产只读复验通过：health、未授权拒绝、任务快照、Trace 父子链、参数校验和订阅释放均通过；业务写入为 `0`，任务数 `83`、cursor `659478`、RSS `89907200 B`。

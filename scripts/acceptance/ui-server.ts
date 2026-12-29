@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -20,11 +20,17 @@ server.app.post('/acceptance/state', async (request, reply) => {
   await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/events', headers: { authorization: `Bearer ${token}` }, payload: { protocolVersion: 'codex-assistant.v4', deviceId: 'synthetic', localSequence: ++localSequence, occurredAt: now, trace: { traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef' }, task: { ...task, status, updatedAt: now, changedAt: now } } });
   return { updated: true };
 });
+server.app.delete('/acceptance/task', async (_request, reply) => {
+  const result = await server.app.inject({ method: 'DELETE', url: `/codex-assistant/api/v4/tasks/${task.id}`, headers: { authorization: `Bearer ${token}` } });
+  if (result.statusCode !== 200) return reply.code(500).send({ error: 'synthetic task removal failed' });
+  return { removed: true };
+});
 server.app.post('/acceptance/disconnect', async () => {
   for (const peer of server.app.websocketServer.clients) if (peer !== controllerSocket) peer.close(1013, 'Synthetic backpressure test');
   return { closed: true };
 });
-const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+// 使用真实尺寸的彩色图像；1px 测试图无法证明手机端确实绘制了可见预览。
+const previewBytes = await readFile(new URL('./fixtures/visible-preview.png', import.meta.url));
 const pending = createInteraction({ id: 9, method: 'mcpServer/elicitation/request', params: { threadId: task.id, serverName: 'acceptance', mode: 'form', message: '选择本次验证范围', requestedSchema: { type: 'object', required: ['checks', 'note'], properties: { checks: { type: 'array', title: '验证范围', description: '可以选择多项', minItems: 2, items: { type: 'string', enum: ['连接', '设置', '消息'] } }, note: { type: 'string', title: '补充说明', description: '填写本次验证说明' } } } } })!;
 await server.app.listen({ host: '127.0.0.1', port: 33241 });
 const previewUpload = await server.app.inject({ method: 'POST', url: '/codex-assistant/api/v4/media', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', 'x-codex-media-name': encodeURIComponent('验收图片.png'), 'x-codex-media-type': 'image/png' }, payload: previewBytes });

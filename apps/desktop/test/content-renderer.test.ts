@@ -122,7 +122,7 @@ it("removes only redundant platform attachment paths and keeps the user text", a
   const text = [
     "# Files mentioned by the user:",
     "",
-    "## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg",
+    "## screenshot.jpg: C:/fixture/Temp/screenshot.jpg",
     "Image attachment: true",
     "",
     "## My request:",
@@ -133,7 +133,7 @@ it("removes only redundant platform attachment paths and keeps the user text", a
     mobileMedia: [{ name: "screenshot.jpg", status: "ready" }],
   });
 
-  expect(result).not.toContain("C:/Users/example/Temp");
+  expect(result).not.toContain("C:/fixture/Temp");
   expect(result).not.toContain("Image attachment: true");
   expect(result).toContain("## My request:");
   expect(result).toContain("Please inspect this screenshot");
@@ -154,7 +154,7 @@ it("keeps an attachment-looking block when it is not backed by projected media",
   };
   const text = [
     "# Files mentioned by the user:",
-    "## another.jpg: C:/Users/example/Temp/another.jpg",
+    "## another.jpg: C:/fixture/Temp/another.jpg",
     "This is an ordinary note, not an attachment envelope.",
   ].join("\n");
   expect(
@@ -180,7 +180,7 @@ it("hides a structured attachment envelope even when relay metadata is unavailab
   };
   const text = [
     "# Files mentioned by the user:",
-    "## screenshot.jpg: C:/Users/example/Temp/screenshot.jpg",
+    "## screenshot.jpg: C:/fixture/Temp/screenshot.jpg",
     "Image attachment: true",
     "",
     "Please inspect the screenshot.",
@@ -189,7 +189,7 @@ it("hides a structured attachment envelope even when relay metadata is unavailab
     items: [{ type: "userMessage", text }],
   });
 
-  expect(result).not.toContain("C:/Users/example/Temp");
+  expect(result).not.toContain("C:/fixture/Temp");
   expect(result).not.toContain("Image attachment: true");
   expect(result).toContain("Please inspect the screenshot.");
 });
